@@ -21,6 +21,7 @@ def main():
     parser.add_argument("job_args", nargs="*")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--control-stdin", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     config = Config.environment()
@@ -70,7 +71,16 @@ def main():
     try:
         import uvicorn
 
-        uvicorn.run(application, host=args.host, port=args.port)
+        service = uvicorn.Server(uvicorn.Config(application, host=args.host, port=args.port))
+        if args.control_stdin:
+            def control():
+                for line in sys.stdin:
+                    if line.strip() == "stop":
+                        break
+                service.should_exit = True
+
+            threading.Thread(target=control, daemon=True).start()
+        service.run()
     finally:
         stopping.set()
         if monitor:

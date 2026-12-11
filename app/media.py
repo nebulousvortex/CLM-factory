@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from .external import background_options
 
 class MediaStore:
     def __init__(self, directory, archive):
@@ -54,7 +55,7 @@ class MediaStore:
                         command=[self.ffmpeg,'-v','error','-y','-i',str(source),'-an','-vf',scale]
                         command+=['-c:v','libwebp_anim','-quality','86','-loop','0'] if alpha else ['-c:v','libx264','-preset','medium','-crf','24','-pix_fmt','yuv420p','-movflags','+faststart']
                         command.append(str(dest))
-                        run=subprocess.run(command,capture_output=True,timeout=240)
+                        run=subprocess.run(command,capture_output=True,timeout=240,**background_options())
                         if run.returncode or not dest.exists():raise ValueError('FFmpeg: '+run.stderr.decode(errors='replace')[-400:])
                         kind='animated-image' if alpha else 'video'
                         # Do not replace an animation with a static frame on encoder failure.
@@ -71,10 +72,10 @@ class MediaStore:
             with tempfile.TemporaryDirectory(prefix='clm-video-') as temporary:
                 source=Path(temporary)/('input'+ext);source.write_bytes(raw);dest=self.folder/(digest+'.mp4')
                 command=[self.ffmpeg,'-v','error','-y','-i',str(source),'-vf',"scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-crf','23','-preset','medium','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(dest)]
-                run=subprocess.run(command,capture_output=True,timeout=300)
+                run=subprocess.run(command,capture_output=True,timeout=300,**background_options())
                 if run.returncode:raise ValueError('Не удалось преобразовать видео')
                 poster=self.folder/(digest+'-poster.webp')
-                subprocess.run([self.ffmpeg,'-v','error','-y','-i',str(dest),'-frames:v','1',str(poster)],capture_output=True,timeout=30,check=True)
+                subprocess.run([self.ffmpeg,'-v','error','-y','-i',str(dest),'-frames:v','1',str(poster)],capture_output=True,timeout=30,check=True,**background_options())
             kind='video'
         else:
             dest.write_bytes(raw)

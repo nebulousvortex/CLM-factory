@@ -43,7 +43,7 @@ def create_app(config=None):
         yield
         repo.engine.dispose()
 
-    app = FastAPI(title="CLM Studio API", version="0.4.0", lifespan=lifespan, max_body_size=2_000_000)
+    app = FastAPI(title="CLM Studio API", version="0.4.1", lifespan=lifespan, max_body_size=2_000_000)
     app.state.repo = repo
 
     @app.middleware("http")
@@ -106,7 +106,7 @@ def create_app(config=None):
         return {
             "status": "ok",
             "engine": "native-pptx",
-            "version": "0.4.0",
+            "version": "0.4.1",
             "pdf": importlib.util.find_spec("fitz") is not None,
         }
 

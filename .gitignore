@@ -9,6 +9,7 @@ tests/portal-harness/obj/
 node_modules/
 dist/
 .cache/
+artifacts/
 .env
 *.sqlite3
 *.sqlite3-wal

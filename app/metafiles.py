@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+from .external import background_options
 
 def normalize(raw):
     if len(raw)>=88 and raw[:4]==b'\x01\0\0\0' and raw[40:44]==b' EMF':return raw,'.emf'
@@ -41,7 +42,7 @@ def rasterize(raw,destination,limit=2560):
     if inkscape:
         with tempfile.TemporaryDirectory(prefix='clm-metafile-') as folder:
             source=Path(folder)/('source'+ext);source.write_bytes(data);png=Path(folder)/'render.png'
-            run=subprocess.run([inkscape,str(source),'--export-type=png',f'--export-filename={png}',f'--export-width={size[0]}',f'--export-height={size[1]}'],capture_output=True,timeout=90)
+            run=subprocess.run([inkscape,str(source),'--export-type=png',f'--export-filename={png}',f'--export-width={size[0]}',f'--export-height={size[1]}'],capture_output=True,timeout=90,**background_options())
             if run.returncode or not png.exists():raise ValueError('Inkscape не смог преобразовать метафайл: '+run.stderr.decode(errors='replace')[-300:])
             with Image.open(png) as image:
                 if image.width>limit+1 or image.height>limit+1:raise ValueError('Превышен размер отрисованного метафайла.')

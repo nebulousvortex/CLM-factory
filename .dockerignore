@@ -6,6 +6,7 @@ tests
 .venv
 node_modules
 .cache
+artifacts
 dist
 .env
 *.sqlite3*

@@ -6,6 +6,8 @@ import subprocess
 
 
 def spawn(arguments, **kwargs):
+    if os.name == "nt" and os.environ.get("CLM_DESKTOP") == "1":
+        kwargs.setdefault("creationflags", subprocess.CREATE_NO_WINDOW)
     process = subprocess.Popen(arguments, start_new_session=os.name != "nt", **kwargs)
     if os.name == "nt":
         try:

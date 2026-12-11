@@ -1,9 +1,17 @@
 name: Windows build
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      media_run:
+        description: Reuse the media artifact from a previous successful run
+        required: false
+        type: string
 permissions:
   contents: read
+  actions: read
 jobs:
   media:
+    if: inputs.media_run == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -17,3 +25,33 @@ jobs:
           name: windows-media
           path: .cache/windows-media/
           retention-days: 7
+  windows:
+    needs: media
+    if: ${{ !cancelled() && (needs.media.result == 'success' || inputs.media_run != '') }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.10'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-media
+          path: .cache/windows-media
+          run-id: ${{ inputs.media_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: npm ci
+      - run: npm run build
+      - run: python tools/build_windows.py --media .cache/windows-media
+      - run: python tools/smoke_windows.py artifacts/CLM-factory-0.4.1-windows-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            artifacts/*.zip
+            artifacts/SHA256SUMS.txt
+          retention-days: 14
