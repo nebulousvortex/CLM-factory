@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Feedback, FeedbackContext } from "./Feedback";
 import { ProjectLibrary } from "./ProjectLibrary";
+import { ThemePicker } from "./Theme";
 import { Dialog } from "./Dialog";
 import { Workspace } from "./Workspace";
 import { api, delay, message, post, SaveQueue, upload } from "./api";
@@ -253,6 +254,7 @@ export function App() {
             </div>
           </>
         )}
+        {view !== "editor" && <ThemePicker />}
         <div className="sidebar-bottom">
           <span className="online-dot" data-online={engineOnline} />
           <div>

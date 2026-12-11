@@ -3,4 +3,9 @@ import "../app/player/navigation.js";
 import "./map-layout.js";
 import "./style.css";
 import { App } from "./studio/App";
-createRoot(document.getElementById("root")!).render(<App />);
+import { ThemeProvider } from "./studio/Theme";
+createRoot(document.getElementById("root")!).render(
+  <ThemeProvider>
+    <App />
+  </ThemeProvider>,
+);

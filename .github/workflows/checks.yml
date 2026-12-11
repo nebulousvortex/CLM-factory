@@ -40,6 +40,7 @@ jobs:
           node tests/overlay-browser.cjs
           node tests/react-panels-browser.cjs
           node tests/usability-browser.cjs
+          node tests/theme-browser.cjs
           node tests/return-routing-browser.cjs
           node tests/branch-packing-browser.cjs
       - uses: actions/upload-artifact@v4

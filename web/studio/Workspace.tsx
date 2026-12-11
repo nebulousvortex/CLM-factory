@@ -6,6 +6,7 @@ import { slideCount, fileSize } from "./format";
 import { Feedback } from "./Feedback";
 import { Dialog } from "./Dialog";
 import { SlideEditor } from "./SlideEditor";
+import { ThemePicker } from "./Theme";
 import { api, delay, message, post, type SaveQueue } from "./api";
 import {
   connectionAction,
@@ -238,6 +239,7 @@ export function Workspace({
             </p>
           </div>
           <div className="mind-toolbar">
+            <ThemePicker />
             <button
               id="tree-undo"
               aria-label="Отменить действие"

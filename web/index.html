@@ -3,6 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script>
+      (() => {
+        let preference = "system";
+        let cookie;
+        try {
+          cookie = document.cookie
+            .split(";")
+            .map((value) => value.trim())
+            .find((value) => value.startsWith("clm-studio-theme="))
+            ?.split("=")[1];
+        } catch {}
+        try {
+          preference = localStorage.getItem("clm-studio-theme") || "system";
+        } catch {}
+        if (cookie === "dark" || cookie === "light" || cookie === "system")
+          preference = cookie;
+        document.documentElement.dataset.theme =
+          preference === "dark" ||
+          (preference !== "light" &&
+            matchMedia("(prefers-color-scheme: dark)").matches)
+            ? "dark"
+            : "light";
+      })();
+    </script>
     <title>CLM Studio — PPTX в reveal.js</title>
   </head>
   <body>

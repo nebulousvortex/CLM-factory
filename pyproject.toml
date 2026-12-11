@@ -1,6 +1,6 @@
 [project]
 name = "clm-studio"
-version = "0.4.1"
+version = "0.4.2"
 license = "AGPL-3.0-only"
 description = "Self-hosted PPTX to offline CLM studio"
 requires-python = ">=3.12,<3.15"
