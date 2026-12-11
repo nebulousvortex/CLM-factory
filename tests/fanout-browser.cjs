@@ -1,5 +1,5 @@
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),{execFileSync}=require('child_process'),{pathToFileURL}=require('url');
-const {chromium}=require('./browser-runtime.cjs');
+const {chromium,expect}=require('./browser-runtime.cjs');
 (async()=>{
 const b=await chromium.launch({channel:'msedge',headless:true}),c=await b.newContext({viewport:{width:1600,height:1200}}),p=await c.newPage(),errors=[],base=(process.env.CLM_TEST_BASE||'http://127.0.0.1:8000'),out=path.join(__dirname,'output/fanout-'+Date.now());fs.mkdirSync(out,{recursive:true});let pid;
 p.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStart(3,'0'),card=n=>p.locator(`[data-tree-slide=${id(n)}]`);
@@ -27,7 +27,7 @@ try{
  await p.screenshot({path:path.join(out,'dialog.png')});await p.locator('#graph-dialog-close').click();nav=await save();assert.equal(nav.slides.s001.hotspots[0].linkId,choice.id);assert.ok(nav.slides.s001.hotspots[0].x>.4);
  // Reassign only one edge, preserve the other nine. Then delete it and undo.
  const edge=p.locator(`[data-edge-source=s001][data-edge-link="${choice.id}"]`);await edge.focus();await edge.press('Enter');await p.getByRole('button',{name:'Переназначить связь',exact:true}).click();await card(11).locator('strong').click();nav=await save();assert.equal(nav.slides.s001.links.length,10);assert.equal(nav.slides.s001.links.find(l=>l.id===choice.id).target,id(11));assert.equal(nav.slides.s001.hotspots[0].target,id(11));
- await edge.focus();await edge.press('Enter');await p.getByRole('button',{name:'Удалить связь',exact:true}).click();assert.equal(await p.locator('[data-edge-source=s001]').count(),9);await p.locator('#tree-undo').click();assert.equal(await p.locator('[data-edge-source=s001]').count(),10);
+ await edge.focus();await edge.press('Enter');await p.getByRole('button',{name:'Удалить связь',exact:true}).click();await expect(p.locator('[data-edge-source=s001]')).toHaveCount(9);await p.locator('#tree-undo').click();await expect(p.locator('[data-edge-source=s001]')).toHaveCount(10);nav=await save();assert.equal(nav.slides.s001.links.length,10);
  // Change default: ordinary navigation follows it, never its hotspot.
  await card(1).locator('strong').click();await p.locator(`[data-outgoing-link="${choice.id}"] input[type=radio]`).check();assert.equal(await p.locator('.edit-zone').count(),0);await p.locator('#graph-dialog-close').click();nav=await save();assert.equal(nav.slides.s001.defaultLink,choice.id);assert.equal(nav.slides.s001.next,id(11));
  // Add an alternate area to slide 2, test history root -> 2 -> 3 -> back 2 -> back root.
