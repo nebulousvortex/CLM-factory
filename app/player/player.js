@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 nebulousvortex
+ */
 /* CLM event queue is in memory. A native host owns persistence and ACK. */
 (() => {
   'use strict';

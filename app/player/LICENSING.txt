@@ -1,0 +1,13 @@
+CLM Factory player
+Copyright (c) 2026 nebulousvortex
+
+The player JavaScript, styles, HTML template and CLM integration documentation
+are provided under the MIT license in LICENSE.
+
+Slides, text, media and other presentation content are supplied by the user.
+CLM Factory does not grant rights to that content.
+
+Third-party components retain their own licenses:
+- reveal.js: vendor/LICENSE (MIT).
+- DrawingML definitions: licenses/drawingml-LICENSE and licenses/drawingml-NOTICE.
+- Liberation Sans, when included: assets/fonts/OFL-Liberation.txt.

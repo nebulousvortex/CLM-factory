@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 nebulousvortex
+ */
 /* Stable slide IDs keep authored routes independent of export ordering. */
 (() => {
   function paths(config){

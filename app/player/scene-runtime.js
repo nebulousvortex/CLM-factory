@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 nebulousvortex
+ */
 /* A declarative PPTX timeline. No eval, network APIs or deck-specific rules. */
 (() => {
   'use strict';

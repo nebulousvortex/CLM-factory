@@ -10,6 +10,7 @@ that you have permission to share. Do not upload customer presentations or porta
 
 Fork the repository, create a branch and keep each pull request focused on one change.
 Describe the behavior it fixes and how you checked it.
+Changes follow the license of the files they modify; see [LICENSING.md](LICENSING.md).
 
 Converter fixes must work from the PPTX structure rather than specific slide numbers
 or presentation names. Add a regression test with a small synthetic fixture when

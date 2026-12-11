@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT; Copyright (c) 2026 nebulousvortex -->
+
 # CLMEvents, схема 1
 
 До загрузки index.html хост предоставляет `window.CLMEvents.postMessage(jsonString)`.

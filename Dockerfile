@@ -13,7 +13,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 CLM_DATA_DIR=/app/storage
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg inkscape && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
-COPY server.py ./
+COPY server.py LICENSE LICENSING.md THIRD_PARTY_NOTICES.md ./
 COPY backend ./backend
 COPY app ./app
 COPY assets ./assets

@@ -1,6 +1,7 @@
 [project]
 name = "clm-studio"
 version = "0.4.0"
+license = "AGPL-3.0-only"
 description = "Self-hosted PPTX to offline CLM studio"
 requires-python = ">=3.12,<3.15"
 dependencies = ["fastapi>=0.167,<1", "uvicorn>=0.56,<1", "sqlalchemy>=2.1,<3", "alembic>=1.20,<2", "Pillow>=12,<14", "fonttools[woff]>=4.60,<5"]

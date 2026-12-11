@@ -88,4 +88,10 @@ Deleting a project hides it from the library but keeps its files on the server.
 ## Contributing
 
 For bug reports and code changes, see [CONTRIBUTING.md](CONTRIBUTING.md).
-Third-party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+The studio is licensed under [AGPL-3.0-only](LICENSE).
+The exported player is licensed under [MIT](app/player/LICENSE).
+See [LICENSING.md](LICENSING.md) for the scope and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependencies.

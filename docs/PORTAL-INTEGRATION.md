@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT; Copyright (c) 2026 nebulousvortex -->
+
 # CLM в портале
 
 Студия собирает одну папку `presentation/` с входом `index.html`, локальным reveal.js,
