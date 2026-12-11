@@ -48,9 +48,19 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     const preview=page.locator('[data-tree-slide=s001] iframe');
     await preview.waitFor(); await preview.contentFrame().locator('.clm-scene').waitFor();
     await preview.contentFrame().locator('body').evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(image=>image.decode().catch(()=>{})));});
-    const darkPreview=await preview.screenshot();
+    // The iframe and graph resize independently after fonts load. Wait for a
+    // stable thumbnail before comparing themes, including on slower CI hosts.
+    let darkPreview=await preview.screenshot(), stableFrames=0;
+    await expect.poll(async()=>{
+      const current=await preview.screenshot();
+      stableFrames=current.equals(darkPreview)?stableFrames+1:0;
+      darkPreview=current;
+      return stableFrames;
+    },{intervals:[100],timeout:10000}).toBeGreaterThanOrEqual(3);
     await picker().selectOption('light'); await theme('light');
-    assert.deepEqual(await preview.screenshot(),darkPreview,'theme does not recolor slide thumbnails');
+    await expect.poll(async()=>(await preview.screenshot()).equals(darkPreview),{
+      message:'theme does not recolor slide thumbnails',timeout:10000,
+    }).toBe(true);
     await picker().selectOption('dark'); await theme('dark');
     const after=await(await context.request.get(`${base}/api/projects/${project.id}`)).json();
     assert.equal(after.revision,before.revision,'theme is independent of presentation settings');
