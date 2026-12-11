@@ -2,6 +2,13 @@
 
 ## Локальная работа
 
+Готовая сборка для Windows 10/11 x64 находится в GitHub Releases. Распакуйте весь ZIP
+и откройте `CLM Factory.exe`. Окно запуска открывает браузер и останавливает сервер
+при закрытии. Проекты сохраняются в `%LOCALAPPDATA%\CLMFactory\storage`; обновление
+папки программы их не затрагивает. Python, Node.js и FFmpeg устанавливать не нужно.
+
+Для запуска из исходников:
+
 Установить Python, Node.js, uv, FFmpeg и Inkscape. Выполнить команды README.
 `uv run python server.py` запускает API и worker. `server.py api` — только API;
 для отдельного worker сначала выполнить `server.py migrate`, затем `server.py worker`.

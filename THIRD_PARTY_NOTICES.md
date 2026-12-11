@@ -17,3 +17,14 @@ Optional PDF support uses PyMuPDF, available under AGPLv3 or a commercial licens
 https://pymupdf.io/licensing. Installing the `pdf` extra enables this dependency.
 Server tools FFmpeg and Inkscape have their own licensing and redistribution requirements;
 see https://ffmpeg.org/legal.html and https://inkscape.org/about/license/.
+
+## Portable Windows build
+
+The Windows ZIP also includes CPython under its PSF license, the pinned Python
+packages and their license files, and FFmpeg built with x264 and libwebp.
+FFmpeg is built under GPLv3; its library notices and the frontend dependency
+notices are included in `licenses/`. CPython's license is in `runtime/LICENSE.txt`.
+
+The matching dependency source archive is provided with the release.
+`licenses/sources.json` records its upstream downloads and SHA-256 digests.
+The application source and build recipes are included in the Windows ZIP.

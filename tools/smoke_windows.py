@@ -18,6 +18,10 @@ def main():
     parser.add_argument('folder', type=Path)
     args = parser.parse_args()
     folder = args.folder.resolve()
+    if not (folder / 'CLM Factory.exe').is_file():
+        candidates = [child for child in folder.iterdir() if child.is_dir() and (child / 'CLM Factory.exe').is_file()]
+        if len(candidates) != 1: parser.error('Expected one unpacked Windows application.')
+        folder = candidates[0]
     env = os.environ.copy()
     for key in ('PYTHONPATH', 'PYTHONHOME', 'VIRTUAL_ENV', 'CLM_DATA_DIR', 'CLM_DATABASE_URL'):
         env.pop(key, None)

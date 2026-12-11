@@ -32,6 +32,8 @@ def main():
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Build the Windows package on Windows.')
+    if sys.version_info[:2] != (3, 14):
+        parser.error('Use Python 3.14 to match the bundled runtime and native wheels.')
     metadata = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
     subprocess.run(['git', 'diff', '--quiet'], cwd=ROOT, check=True)
     subprocess.run(['git', 'diff', '--cached', '--quiet'], cwd=ROOT, check=True)
@@ -104,6 +106,12 @@ def main():
             raise ValueError('Media source checksum mismatch')
         shutil.copy2(source, source_folder / source.name)
         records.append(manifest[key])
+        with tarfile.open(source) as archive:
+            for entry in archive.getmembers():
+                path = Path(entry.name)
+                if entry.isfile() and len(path.parts) == 2 and path.name.upper().startswith(('COPYING', 'LICENSE', 'PATENTS', 'AUTHORS')):
+                    with archive.extractfile(entry) as input:
+                        (folder / 'licenses' / (key + '-' + path.name)).write_bytes(input.read())
     mupdf = download(manifest['mupdf'], cache)
     shutil.copy2(mupdf, source_folder / mupdf.name)
     records.append(manifest['mupdf'])
@@ -139,7 +147,8 @@ def main():
     assembly = folder / 'desktop/Version.cs'
     assembly.write_text('using System.Reflection;\n[assembly: AssemblyTitle("CLM Factory")]\n'
                         '[assembly: AssemblyProduct("CLM Factory")]\n[assembly: AssemblyCompany("nebulousvortex")]\n'
-                        '[assembly: AssemblyVersion("' + version + '.0")]\n')
+                        '[assembly: AssemblyVersion("' + version + '.0")]\n'
+                        '[assembly: AssemblyInformationalVersion("' + version + '")]\n')
     icon = folder / 'desktop/app.ico'
     subprocess.run([str(runtime / 'python.exe'), '-c',
         'from PIL import Image,ImageDraw,ImageFont;import sys;'
