@@ -1,0 +1,99 @@
+.flow-viewport {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  position: relative;
+}
+.flow-slide.mind-node {
+  position: relative;
+  width: 190px;
+  height: 118px;
+  left: auto;
+  top: auto;
+  border-radius: 8px;
+}
+.flow-viewport .react-flow__node {
+  width: 190px;
+  height: 118px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+}
+.flow-viewport .react-flow__node:focus-visible {
+  outline: 2px solid #aebeff;
+  outline-offset: 4px;
+}
+.flow-viewport .react-flow__handle {
+  transform: translate(0, -50%);
+  top: 42%;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  min-width: 8px;
+  min-height: 8px;
+  border: 1px solid #d5e0f6 !important;
+  border-radius: 50%;
+  background: #a5b8df !important;
+}
+.flow-viewport .react-flow__handle-left {
+  left: -4px;
+  right: auto;
+}
+.flow-viewport .react-flow__handle-right {
+  right: -4px;
+  left: auto;
+}
+.flow-viewport .react-flow__handle:after {
+  display: none;
+}
+.flow-viewport .react-flow__selection {
+  border: 1px solid #90b8ff;
+  background: #6c9aff22;
+}
+.flow-viewport .react-flow__attribution {
+  font-size: 8px;
+  background: #1b1e2acc;
+  color: #9aaac7;
+}
+.flow-viewport .react-flow__edges {
+  overflow: visible;
+}
+
+.route-destination rect {
+  fill: #263447;
+  stroke: #64768e;
+  stroke-width: 0.8;
+}
+.route-destination text {
+  fill: #e6eefb;
+  font:
+    12px "Segoe UI",
+    sans-serif;
+}
+.mind-edge-hit {
+  stroke-width: 9;
+}
+.mind-wire {
+  transition: opacity 0.1s;
+}
+.mind-wire-halo {
+  fill: none;
+  stroke: #1e2530;
+  stroke-width: 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.flow-viewport .route-inlet {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.main-path-road {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 36px;
+  background: rgba(156, 181, 238, 0.055);
+  border: 1px solid rgba(156, 181, 238, 0.035);
+}

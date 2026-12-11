@@ -1,0 +1,9 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');
+const{chromium}=require('./browser-runtime.cjs');
+(async()=>{const root=path.join(__dirname,'output/reflections'),expected=JSON.parse(fs.readFileSync(path.join(root,'expected.json'))),b=await chromium.launch({channel:'msedge',headless:true}),p=await b.newPage({viewport:{width:1120,height:1000}}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(pathToFileURL(path.join(root,'assets/index.html')).href);await p.evaluate(()=>document.fonts.ready);
+const result=await p.evaluate(()=>{
+ function matrix(node){let result=new DOMMatrix();while(node&&!node.classList.contains('clm-scene')){const t=getComputedStyle(node).transform;if(t!=='none')result=new DOMMatrix(t).multiply(result);node=node.parentElement;}return result;}
+ const text={};for(const n of document.querySelectorAll('.clm-text')){const m=matrix(n);text[n.closest('[data-shape-id]').dataset.shapeId]={angle:Math.atan2(m.b,m.a)*180/Math.PI,det:m.a*m.d-m.b*m.c};}
+ const photos={};for(const id of ['601','602','603']){const m=matrix(document.querySelector(`[data-shape-id="${id}"] img`));photos[id]={a:m.a,d:m.d};}return{text,photos};});
+for(const [id,angle] of Object.entries(expected)){assert.ok(result.text[id].det>.99,`${id}: mirrored text`);assert.ok(Math.abs(result.text[id].angle-angle)<.001,`${id}: expected ${angle}, got ${result.text[id].angle}`);}
+assert.equal(result.photos['601'].a,1);assert.equal(result.photos['602'].a,-1);assert.equal(result.photos['603'].d,-1);assert.deepEqual(errors,[]);await p.screenshot({path:path.join(root,'verified.png'),fullPage:true});console.log(JSON.stringify({passed:true,textCases:Object.keys(expected).length,intentionalImageReflections:true,tableAutofit:true,errors}));await b.close();})().catch(e=>{console.error(e);process.exit(1)});

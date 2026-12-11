@@ -1,0 +1,49 @@
+name: checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: python tools/check_publication.py
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg inkscape
+      - run: pip install uv==0.13.14
+      - run: uv sync --frozen --extra pdf
+      - run: npm ci
+      - run: npm run build
+      - run: node tests/studio-state.cjs
+      - run: node tests/player-events.cjs
+      - run: node tests/map-layout.cjs
+      - run: node tests/graph-routing.cjs
+      - run: node tests/branch-packing.cjs
+      - run: uv run ruff check backend server.py
+      - run: uv run python -m unittest discover -s tests
+      - run: uv run python tests/make_fixture.py && uv run python tests/make_branch_fixture.py && uv run python tests/make_branch_fixture.py 11
+      - run: npx playwright install --with-deps chromium
+      - name: Browser and offline package regressions
+        shell: bash
+        run: |
+          uv run python server.py > tests/output/server.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://127.0.0.1:8000/api/health && break || sleep 1; done
+          node tests/browser.cjs
+          node tests/canvas-actions-browser.cjs
+          node tests/fanout-browser.cjs
+          node tests/overlay-browser.cjs
+          node tests/react-panels-browser.cjs
+          node tests/usability-browser.cjs
+          node tests/return-routing-browser.cjs
+          node tests/branch-packing-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failure-artifacts
+          path: tests/output/

@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ttf binary
+*.woff2 binary
+# Preserve the upstream license verbatim.
+assets/fonts/OFL-Liberation.txt -whitespace

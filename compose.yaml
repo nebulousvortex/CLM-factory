@@ -1,0 +1,23 @@
+services:
+  studio:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CLM_PORT:-8000}:8000"
+    environment:
+      CLM_AUTH_USER: ${CLM_AUTH_USER:?Set CLM_AUTH_USER in .env}
+      CLM_AUTH_PASSWORD: ${CLM_AUTH_PASSWORD:?Set CLM_AUTH_PASSWORD in .env}
+      CLM_JOB_TIMEOUT: ${CLM_JOB_TIMEOUT:-1800}
+    volumes:
+      - studio-data:/app/storage
+    cpus: 2
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+volumes:
+  studio-data:

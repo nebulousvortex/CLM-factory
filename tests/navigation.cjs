@@ -1,0 +1,31 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const context={window:{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../app/player/navigation.js'),'utf8'),context);const target=context.window.CLMRoutes.target;
+const c={slides:['intro','detail','overview','finish'].map(id=>({id}))};assert.equal(target(c,0,'next'),'detail');assert.equal(target(c,0,'back'),null);
+c.navigation={enabled:true,main:['intro','overview','finish'],slides:{}};assert.equal(target(c,0,'next'),'overview');assert.equal(target(c,1,'next'),'overview');assert.equal(target(c,1,'back'),'intro');assert.equal(target(c,3,'next'),null);
+c.navigation.slides.detail={next:'finish',back:'overview'};assert.equal(target(c,1,'next'),'finish');assert.equal(target(c,1,'back'),'overview');
+c.navigation.main=['finish','intro','overview'];assert.equal(target(c,3,'next'),'intro');assert.equal(target(c,0,'back'),'finish');
+c.navigation.slides.overview={next:null};assert.equal(target(c,2,'next'),null);
+c.navigation.enabled=false;assert.equal(target(c,0,'next'),'detail');assert.equal(target(c,1,'back'),'intro');console.log('Navigation: linear fallback, branches, reordered main route and explicit stops passed.');
+const sequence={slides:['root','choice','extra-a','extra-b','resume','end'].map(id=>({id})),navigation:{enabled:true,main:['root','choice','resume','end'],slides:{}}};
+assert.equal(target(sequence,1,'next'),'resume');assert.equal(target(sequence,2,'next'),'extra-b');assert.equal(target(sequence,3,'next'),'resume');assert.equal(target(sequence,3,'back'),'extra-a');assert.equal(target(sequence,2,'back'),'choice');
+const nested={slides:['root','choice','parent-one','nested-one','deep','nested-two','parent-two','tail','finish'].map(id=>({id})),navigation:{enabled:true,main:['root','choice','tail','finish'],slides:{},branches:[{id:'p',slides:['parent-one','parent-two'],parent:null},{id:'n',slides:['nested-one','nested-two'],parent:'p'},{id:'d',slides:['deep'],parent:'n'}]}};
+const go=(id,dir='next')=>target(nested,nested.slides.findIndex(s=>s.id===id),dir);
+for(const [a,b] of [['choice','tail'],['parent-one','parent-two'],['nested-one','nested-two'],['deep','nested-two'],['nested-two','parent-two'],['parent-two','tail']])assert.equal(go(a),b);
+assert.equal(go('deep','back'),'nested-one');assert.equal(go('nested-one','back'),'parent-one');nested.navigation.branches[1].returnTo='finish';assert.equal(go('nested-two'),'finish');delete nested.navigation.branches[1].returnTo;
+// Subbranch after its parent's final slide unwinds through the parent's explicit exit.
+nested.navigation.slides['parent-two']={next:'finish'};nested.navigation.branches[2].slides=['deep','nested-two'];nested.navigation.branches[1].slides=['nested-one'];assert.equal(go('nested-two'),'parent-two');
+const deep={slides:[{id:'entry'},...Array.from({length:37},(_,i)=>({id:'in-'+i})),...Array.from({length:37},(_,i)=>({id:'out-'+(36-i)})),{id:'exit'}],navigation:{enabled:true,main:['entry','exit'],slides:{},branches:Array.from({length:37},(_,i)=>({id:'level-'+i,parent:i?'level-'+(i-1):null,slides:['in-'+i,'out-'+i]}))}};
+for(let i=0;i<37;i++){assert.equal(target(deep,deep.slides.findIndex(s=>s.id==='in-'+i),'next'),'out-'+i);assert.equal(target(deep,deep.slides.findIndex(s=>s.id==='out-'+i),'next'),i?'out-'+(i-1):'exit');}
+console.log('Sequential extras, nested branches, parent exits and 37 nesting levels passed.');
+const anchored={slides:['root','resume','detail','choice','finish','nested'].map(id=>({id})),navigation:{enabled:true,main:['root','choice','resume','finish'],slides:{},branches:[{id:'p',slides:['detail'],parent:null,entryFrom:'choice'},{id:'c',slides:['nested'],parent:'p',entryFrom:'detail'}]}};
+const anchoredNext=id=>target(anchored,anchored.slides.findIndex(s=>s.id===id),'next');
+assert.equal(anchoredNext('detail'),'resume');assert.equal(anchoredNext('nested'),'resume');
+anchored.navigation.main=['root','choice','finish','resume'];assert.equal(anchoredNext('detail'),'finish');assert.equal(anchoredNext('nested'),'finish');
+anchored.navigation.branches[1].returnTo='root';assert.equal(anchoredNext('nested'),'root');anchored.navigation.slides.detail={next:null};assert.equal(anchoredNext('detail'),null);
+console.log('Anchored returns follow the edited parent sequence, independently of source order.');
+const upgradeContext={window:{},structuredClone};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../app/player/navigation.js'),'utf8'),upgradeContext);
+const api=upgradeContext.window.CLMRoutes,many={slides:Array.from({length:11},(_,i)=>({id:'s'+i})),navigation:{enabled:true,schemaVersion:2,mode:'graph',slides:{s0:{links:Array.from({length:10},(_,i)=>({id:'l'+i,target:'s'+(i+1)})),defaultLink:'l8'}}}};
+assert.equal(api.connections(many,0).length,10);assert.equal(api.target(many,0,'next'),'s9');assert.equal(api.target(many,0,'back'),null);
+const migrated=api.upgrade({slides:[{id:'a'},{id:'b'},{id:'c'}],navigation:{enabled:true,mode:'graph',slides:{a:{next:'b',back:'c',hotspots:[{id:'z',target:'c',x:.1,y:.1,w:.2,h:.2}]}}}});
+assert.equal(migrated.schemaVersion,2);assert.equal(migrated.slides.a.links.length,2);assert.equal(migrated.slides.a.hotspots[0].linkId,migrated.slides.a.links[1].id);assert.equal('back' in migrated.slides.a,false);
+console.log('Ten outgoing connections, selected default and legacy migration passed.');

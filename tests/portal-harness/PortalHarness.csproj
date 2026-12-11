@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><PortalRoot Condition="'$(PortalRoot)' == ''">$(MSBuildThisFileDirectory)../../../portalfp</PortalRoot></PropertyGroup>
+<ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App"/><Using Include="Microsoft.Extensions.Hosting"/><Compile Include="$(PortalRoot)/Server/Services/ClmPackageStore.cs" Link="ClmPackageStore.cs"/><Compile Include="$(PortalRoot)/Shared/ClmPackageModels.cs" Link="ClmPackageModels.cs"/></ItemGroup>
+<ItemGroup>
+<Compile Include="$(PortalRoot)/Client/Services/Clm/ClmEventMapper.cs" Link="ClmEventMapper.cs"/>
+<Compile Include="$(PortalRoot)/Client/Services/Clm/ClmSlideVisit.cs" Link="ClmSlideVisit.cs"/>
+<Compile Include="$(PortalRoot)/Client/Models/Clm/ClmPlaybackContext.cs" Link="ClmPlaybackContext.cs"/>
+</ItemGroup>
+</Project>

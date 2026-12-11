@@ -1,0 +1,26 @@
+[project]
+name = "clm-studio"
+version = "0.4.0"
+description = "Self-hosted PPTX to offline CLM studio"
+requires-python = ">=3.12,<3.15"
+dependencies = ["fastapi>=0.167,<1", "uvicorn>=0.56,<1", "sqlalchemy>=2.1,<3", "alembic>=1.20,<2", "Pillow>=12,<14", "fonttools[woff]>=4.60,<5"]
+
+[project.optional-dependencies]
+pdf = ["PyMuPDF>=1.26.5,<2"]
+
+[dependency-groups]
+dev = ["httpx>=0.29,<1", "pytest>=9,<10", "ruff>=0.15,<1"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]

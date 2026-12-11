@@ -1,0 +1,36 @@
+storage/
+.vendor/
+__pycache__/
+*.pyc
+.venv/
+tests/output/
+tests/portal-harness/bin/
+tests/portal-harness/obj/
+node_modules/
+dist/
+.cache/
+.env
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Local-only resources and generated files
+**/GothamPro.ttf
+**/GothamPro.woff2
+.ruff_cache/
+.pytest_cache/
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+docs/VERIFICATION.md
+docs/INTERFACE-REVIEW.md
+
+# Local visual investigations require private customer decks, not CI fixtures.
+/tests/inspect-layout.cjs
+/tests/real-browser.cjs
+/tests/layout-qa.cjs
+/tests/media-visual.cjs
