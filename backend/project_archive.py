@@ -91,7 +91,7 @@ def import_project(repo, source: Path):
             pdf = staging / "source.pdf"
             if pdf.exists():
                 with pdf.open("rb") as incoming:
-                    if incoming.read(5) != b"%PDF":
+                    if not incoming.read(5).startswith(b"%PDF"):
                         raise ValueError("Некорректный PDF в проекте.")
             font = staging / "font.woff2"
             if font.exists():

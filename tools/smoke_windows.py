@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+import urllib.error
 import zipfile
 
 
@@ -72,9 +73,12 @@ def main():
                 data = value if isinstance(value, bytes) else json.dumps(value).encode() if value is not None else None
                 req = urllib.request.Request(address + path, data=data, method=method)
                 if value is not None and not isinstance(value, bytes): req.add_header('Content-Type', 'application/json')
-                with urllib.request.urlopen(req, timeout=30) as response:
-                    raw = response.read()
-                    return json.loads(raw) if response.headers.get_content_type() == 'application/json' else raw
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as response:
+                        raw = response.read()
+                        return json.loads(raw) if response.headers.get_content_type() == 'application/json' else raw
+                except urllib.error.HTTPError as error:
+                    raise RuntimeError(f'{method} {path}: {error.code}: {error.read().decode("utf-8", errors="replace")}') from error
             assert request('/api/health')['pdf'] is True
             assert b'<!doctype html>' in request('/').lower()
             duplicate = subprocess.run([str(folder / 'CLM Factory.exe'), '--no-browser', '--data-dir', str(output / 'data')], env=env, startupinfo=startup, timeout=5)

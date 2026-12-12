@@ -1,4 +1,5 @@
 import io
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -70,6 +71,19 @@ class ProjectFilesTests(unittest.TestCase):
         self.assertEqual(self.client.get("/runtime/LICENSE").status_code, 404)
 
     def test_archive_roundtrip_restores_settings_and_font_under_new_id(self):
+        self.roundtrip()
+
+    @unittest.skipUnless(importlib.util.find_spec("fitz"), "PDF support is optional")
+    def test_archive_roundtrip_with_optional_pdf(self):
+        import fitz
+
+        with fitz.open() as document:
+            for _ in range(3):
+                document.new_page()
+            document.save(self.directory / "source.pdf")
+        self.roundtrip()
+
+    def roundtrip(self):
         response = self.client.get(f"/api/projects/{self.pid}/archive")
         self.assertEqual(response.status_code, 200)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
@@ -85,6 +99,8 @@ class ProjectFilesTests(unittest.TestCase):
         self.repo.finish(job["id"], "test", result=result)
         project = self.repo.get(pid)
         self.assertEqual(project["status"], "ready")
+        if (self.directory / "source.pdf").is_file():
+            self.assertTrue(project["hasReference"])
         self.assertEqual(project["settings"], self.project["settings"])
         self.assertEqual((self.root / pid / "assets/fonts/clm-default.woff2").read_bytes(),
                          (self.directory / "assets/fonts/clm-default.woff2").read_bytes())
