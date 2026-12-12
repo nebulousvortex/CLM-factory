@@ -77,7 +77,7 @@ def validate_settings(raw: dict, project: dict) -> dict:
         raise ValueError('Выберите хотя бы один слайд без повторов.')
     return {'title': title, 'transition': transition, 'order': order, 'analytics': bool(raw.get('analytics', True)), 'allowPartial':raw.get('allowPartial') is True,'navigation':validate_navigation(raw.get('navigation'),order)}
 
-def build(project: dict, directory: Path, settings: dict) -> Path:
+def presentation_data(project: dict, directory: Path, settings: dict, asset_base="assets/") -> dict:
     settings = validate_settings(settings, project)
     selected=[s for s in project['slides'] if s['id'] in settings['order']]
     if project.get('mode')=='native' and project.get('engineVersion',0)<2:
@@ -85,13 +85,6 @@ def build(project: dict, directory: Path, settings: dict) -> Path:
     errors=[i for s in selected for i in s.get('issues',[]) if i['severity']=='error']
     if errors and not settings['allowPartial']:
         raise ValueError(f'Импорт содержит {len(errors)} неподдержанных элементов. Изучите отчёт совместимости; экспорт с потерями требует явного выбора.')
-    build_id = uuid.uuid4().hex[:12]
-    destination = directory / 'builds' / build_id
-    package = destination / 'presentation'
-    package.mkdir(parents=True)
-    shutil.copytree(ROOT / 'vendor' / 'reveal', package / 'vendor')
-    shutil.copytree(ROOT / 'app' / 'player', package, dirs_exist_ok=True)
-    (package / 'assets').mkdir()
     slides_by_id = {s['id']: s for s in project['slides']}
     sections = []
     manifest = []
@@ -101,13 +94,48 @@ def build(project: dict, directory: Path, settings: dict) -> Path:
         record={'id':slide_id,'number':len(manifest)+1,'sourceNumber':slide['number'],'source':slide['source'],'title':slide['title']}
         if slide.get('sceneVersion')==2:
             scene=json.loads((directory/'assets'/f"{slide['number']:03}.scene.json").read_text(encoding='utf-8'))
-            markup=scene['html'].replace('"media/','"assets/media/')
+            markup=scene['html'].replace('"media/', '"' + asset_base + 'media/')
             sections.append(f'<section data-slide-id="{slide_id}">'+markup+'</section>')
             record['timeline']=scene['timeline'];record['issues']=scene['issues'];resources.update(scene['resources'])
         else:
             filename=f"{slide['number']:03}.svg";resources.add(filename)
-            sections.append(f'<section data-slide-id="{slide_id}"><img class="slide-art" data-src="assets/{filename}" alt="{html.escape(slide["title"],quote=True)}"></section>')
+            sections.append(f'<section data-slide-id="{slide_id}"><img class="slide-art" data-src="{asset_base}{filename}" alt="{html.escape(slide["title"],quote=True)}"></section>')
         manifest.append(record)
+    config = {'id': project['id'], **settings, 'engineVersion': project.get('engineVersion', 1),
+              'width': project['width']/9525, 'height': project['height']/9525, 'slides': manifest}
+    return {'settings': settings, 'selected': selected, 'errors': errors, 'sections': sections,
+            'config': config, 'resources': resources}
+
+
+def preview_document(project: dict, directory: Path, settings: dict) -> str:
+    asset_base = f"/files/{project['id']}/assets/"
+    data = presentation_data(project, directory, settings, asset_base)
+    config = {**data['config'], 'analytics': False, 'studioPreview': True}
+    template = (ROOT / 'app/player.html').read_text(encoding='utf-8')
+    template = template.replace('src="config.js"', 'data-config="inline"')
+    for name in ('vendor/reset.css', 'vendor/reveal.css', 'player.css', 'vendor/reveal.js',
+                 'scene-runtime.js', 'navigation.js', 'player.js'):
+        template = template.replace(f'"{name}"', f'"/runtime/{name}"')
+    font = 'clm-default.woff2' if (directory/'assets/fonts/clm-default.woff2').is_file() else 'GothamPro.woff2'
+    css = (ROOT/'app/player/scene.css').read_text(encoding='utf-8')
+    css = css.replace("url('fonts/clm-default.woff2')", f"url('{asset_base}fonts/{font}')")
+    template = template.replace('<link rel="stylesheet" href="scene.css">', '<style>'+css+'</style>')
+    encoded = json.dumps(config, ensure_ascii=True).replace('<', '\\u003c')
+    template = template.replace('<script data-config="inline"></script>', '<script>window.CLM_CONFIG='+encoded+';</script>')
+    return template.replace('{{TITLE}}', html.escape(data['settings']['title'])).replace('{{SLIDES}}', '\n'.join(data['sections']))
+
+
+def build(project: dict, directory: Path, settings: dict) -> Path:
+    data = presentation_data(project, directory, settings)
+    settings, selected, errors = data['settings'], data['selected'], data['errors']
+    sections, resources = data['sections'], data['resources']
+    build_id = uuid.uuid4().hex[:12]
+    destination = directory / 'builds' / build_id
+    package = destination / 'presentation'
+    package.mkdir(parents=True)
+    shutil.copytree(ROOT / 'vendor' / 'reveal', package / 'vendor')
+    shutil.copytree(ROOT / 'app' / 'player', package, dirs_exist_ok=True)
+    (package / 'assets').mkdir()
     for resource in resources:
         source=(directory/'assets'/resource).resolve()
         if not source.is_relative_to((directory/'assets').resolve()):raise ValueError('Недопустимый путь ресурса')
@@ -128,7 +156,7 @@ def build(project: dict, directory: Path, settings: dict) -> Path:
         from .media import prepare_font
         prepare_font(package)
     css=package/'scene.css';css.write_text(css.read_text(encoding='utf-8').replace("url('fonts/","url('assets/fonts/"),encoding='utf-8')
-    config = {'id': project['id'], **settings, 'engineVersion':project.get('engineVersion',1),'width':project['width']/9525,'height':project['height']/9525, 'slides': manifest}
+    config = data['config']
     (package / 'config.js').write_text('window.CLM_CONFIG=' + json.dumps(config, ensure_ascii=True).replace('<', '\\u003c') + ';', encoding='utf-8')
     template = (ROOT / 'app' / 'player.html').read_text(encoding='utf-8')
     (package / 'index.html').write_text(template.replace('{{TITLE}}', html.escape(settings['title'])).replace('{{SLIDES}}', '\n'.join(sections)), encoding='utf-8')

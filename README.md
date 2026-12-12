@@ -12,7 +12,7 @@
 
 ## Quick start
 
-On Windows 10/11 x64, download [CLM-factory-0.4.2-windows-x64.zip](https://github.com/nebulousvortex/CLM-factory/releases/download/v0.4.2/CLM-factory-0.4.2-windows-x64.zip).
+On Windows 10/11 x64, download [CLM-factory-0.5.0-windows-x64.zip](https://github.com/nebulousvortex/CLM-factory/releases/download/v0.5.0/CLM-factory-0.5.0-windows-x64.zip).
 
 1. Extract the whole ZIP to a folder.
 2. Open **CLM Factory.exe**. The studio opens in your browser.
@@ -55,6 +55,14 @@ The back action follows the actual viewing history.
 You can move slides individually or together, arrange the map automatically and
 work in full screen. Changes are saved automatically; Ctrl+Z undoes an action.
 The editor has light and dark themes and follows your system setting by default.
+
+**Сценарий** checks for unreachable slides, missing clickable areas and possible
+dead ends. Click an item to locate its slide on the map.
+**Демонстрация** opens the player without building a ZIP.
+
+Use **Скачать проект** to save an editable `.clmproj` file, then **Открыть проект**
+in the library to restore it as a new project. The file contains the PPTX, optional
+PDF, navigation settings and imported font. Slides are rendered again when opened.
 
 Select **Собрать CLM** to build the ZIP. Extract it and open
 `presentation/index.html` to play the presentation offline.

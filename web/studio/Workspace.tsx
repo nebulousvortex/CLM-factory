@@ -8,6 +8,8 @@ import { Dialog } from "./Dialog";
 import { SlideEditor } from "./SlideEditor";
 import { ThemePicker } from "./Theme";
 import { Demonstration } from "./Demonstration";
+import { ScenarioChecks } from "./ScenarioChecks";
+import { checkScenario } from "./scenario";
 import { api, delay, message, post, type SaveQueue } from "./api";
 import {
   connectionAction,
@@ -38,9 +40,9 @@ export function Workspace({
   const [draft, setDraft] = useState(() => loadDraft(project)),
     current = useRef(draft);
   const [active, setActive] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"options" | "slides" | "help" | null>(
-    null,
-  );
+  const [panel, setPanel] = useState<
+    "options" | "slides" | "help" | "scenario" | null
+  >(null);
   const [history, setHistory] = useState({
     past: [] as Navigation[],
     future: [] as Navigation[],
@@ -60,6 +62,10 @@ export function Workspace({
     [fallback, setFallback] = useState(false);
   const mounted = useRef(true);
   const buildTask = useRef<Promise<Build> | null>(null);
+  const previewCache = useRef<{ key: string; html: string } | null>(null);
+  const previewTask = useRef<{ key: string; task: Promise<string> } | null>(
+    null,
+  );
   useEffect(() => {
     mounted.current = true;
     saves.initialize(project.id, project.revision);
@@ -92,6 +98,7 @@ export function Workspace({
     current.current = next;
     setDraft(next);
     setResult(null);
+    previewCache.current = null;
     void save(next).catch(() => {});
   }
   const edit = (action: (nav: Navigation) => void) =>
@@ -178,15 +185,37 @@ export function Workspace({
   const issues = project.slides.flatMap((s) =>
     (s.issues || []).map((i) => ({ slide: s.number, ...i })),
   );
+  const scenarioIssues = useMemo(() => checkScenario(config), [config]);
+  const [savingProject, setSavingProject] = useState(false);
+  async function saveProjectFile() {
+    setSavingProject(true);
+    try {
+      await saves.wait(project.id);
+      const response = await fetch(`/api/projects/${project.id}/archive`);
+      if (!response.ok)
+        throw new Error(
+          (await response.json()).error || "Не удалось сохранить проект.",
+        );
+      const url = URL.createObjectURL(await response.blob()),
+        link = document.createElement("a");
+      link.href = url;
+      link.download = project.name.replace(/[<>:"/\\|?*]/g, "_") + ".clmproj";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      onError(message(error));
+    } finally {
+      if (mounted.current) setSavingProject(false);
+    }
+  }
   function settings(value: Partial<Settings>) {
     commit({
       ...current.current,
       settings: { ...current.current.settings, ...value },
     });
   }
-  function prepareBuild(reuse = false): Promise<Build> {
+  function prepareBuild(): Promise<Build> {
     if (buildTask.current) return buildTask.current;
-    if (reuse && result) return Promise.resolve(result);
     if (!included(current.current).length)
       return Promise.reject(new Error("Выберите хотя бы один слайд."));
     const task = (async () => {
@@ -217,6 +246,28 @@ export function Workspace({
       }
     })();
     buildTask.current = task;
+    return task;
+  }
+  async function preparePreview(force: boolean): Promise<string> {
+    await saves.wait(project.id);
+    const value = payload(current.current),
+      key = JSON.stringify(value);
+    if (!force && previewCache.current?.key === key)
+      return previewCache.current.html;
+    if (previewTask.current?.key === key) return previewTask.current.task;
+    const task = post<{ html: string }>(
+      `/api/projects/${project.id}/preview`,
+      value,
+    )
+      .then(({ html }) => {
+        if (JSON.stringify(payload(current.current)) === key)
+          previewCache.current = { key, html };
+        return html;
+      })
+      .finally(() => {
+        if (previewTask.current?.task === task) previewTask.current = null;
+      });
+    previewTask.current = { key, task };
     return task;
   }
   async function build() {
@@ -313,6 +364,22 @@ export function Workspace({
               onClick={() => setPanel("options")}
             >
               Параметры{issues.length ? ` · ${issues.length}` : ""}
+            </button>
+            <button
+              id="tree-check-scenario"
+              className="button secondary small"
+              onClick={() => setPanel("scenario")}
+            >
+              Сценарий
+              {scenarioIssues.length ? ` · ${scenarioIssues.length}` : ""}
+            </button>
+            <button
+              id="tree-project-file"
+              className="button secondary small"
+              disabled={savingProject || building}
+              onClick={() => void saveProjectFile()}
+            >
+              {savingProject ? "Сохраняем…" : "Скачать проект"}
             </button>
             <button
               id="tree-fullscreen"
@@ -412,11 +479,22 @@ export function Workspace({
       {demonstrating && (
         <Demonstration
           title={draft.settings.title || project.name}
-          prepare={(force) => prepareBuild(!force)}
+          prepare={preparePreview}
           onClose={() => setDemonstrating(false)}
           onOptions={() => {
             setDemonstrating(false);
             setPanel("options");
+          }}
+        />
+      )}
+      {panel === "scenario" && (
+        <ScenarioChecks
+          issues={scenarioIssues}
+          slides={slides}
+          onClose={() => setPanel(null)}
+          onLocate={(id) => {
+            setPanel(null);
+            graph.current?.focus(id);
           }}
         />
       )}

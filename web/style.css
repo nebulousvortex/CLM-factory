@@ -1746,3 +1746,24 @@ body:not(.editor-mode) main {
   display: flex;
   gap: 8px;
 }
+.scenario-checks ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.scenario-issue {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.scenario-issue span {
+  color: var(--muted);
+  font-size: 13px;
+}

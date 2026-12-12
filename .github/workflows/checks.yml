@@ -21,6 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node tests/studio-state.cjs
+      - run: node tests/scenario.cjs
       - run: node tests/player-events.cjs
       - run: node tests/map-layout.cjs
       - run: node tests/graph-routing.cjs
@@ -44,6 +45,7 @@ jobs:
           node tests/return-routing-browser.cjs
           node tests/fork-clarity-browser.cjs
           node tests/demonstration-browser.cjs
+          node tests/project-transfer-browser.cjs
           node tests/branch-packing-browser.cjs
       - uses: actions/upload-artifact@v4
         if: failure()

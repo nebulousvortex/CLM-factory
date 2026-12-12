@@ -49,7 +49,7 @@
   emit('visit.start',{reason:'load'});
   const deck = new Reveal(document.querySelector('.reveal'), {
     width: config.width, height: config.height, margin: 0, controls: false,
-    progress: false, hash: true, history: false, center: false, transition: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : config.transition,
+    progress: false, hash: !config.studioPreview, history: false, center: false, transition: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : config.transition,
     touch: !config.navigation?.enabled, keyboard: true, overview: false, viewDistance: 500, mobileViewDistance: 500
   });
   const prev = document.querySelector('#prev'), next = document.querySelector('#next');

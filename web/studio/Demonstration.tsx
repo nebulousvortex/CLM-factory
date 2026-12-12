@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { Build } from "./model";
 import { message } from "./api";
 
 export function Demonstration({
@@ -9,7 +8,7 @@ export function Demonstration({
   onOptions,
 }: {
   title: string;
-  prepare: (force: boolean) => Promise<Build>;
+  prepare: (force: boolean) => Promise<string>;
   onClose: () => void;
   onOptions: () => void;
 }) {
@@ -22,7 +21,7 @@ export function Demonstration({
     prepareRef = useRef(prepare),
     closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const [src, setSrc] = useState<string | null>(null),
+  const [documentHtml, setDocumentHtml] = useState<string | null>(null),
     [error, setError] = useState(""),
     [run, setRun] = useState(0),
     [fullscreen, setFullscreen] = useState(false);
@@ -39,10 +38,10 @@ export function Demonstration({
     const request = ++pending.current;
     detach.current();
     setError("");
-    setSrc(null);
+    setDocumentHtml(null);
     try {
-      const build = await prepareRef.current(force);
-      if (pending.current === request) setSrc(build.preview.split("#")[0]);
+      const html = await prepareRef.current(force);
+      if (pending.current === request) setDocumentHtml(html);
     } catch (error) {
       if (pending.current === request) setError(message(error));
     }
@@ -73,7 +72,7 @@ export function Demonstration({
       setError(
         "Не удалось открыть плеер. Попробуйте подготовить показ заново.",
       );
-      setSrc(null);
+      setDocumentHtml(null);
       return;
     }
     const key = (event: KeyboardEvent) => {
@@ -109,7 +108,7 @@ export function Demonstration({
           <button
             type="button"
             className="button secondary small"
-            disabled={!src}
+            disabled={!documentHtml}
             onClick={() => {
               detach.current();
               setRun((value) => value + 1);
@@ -160,12 +159,12 @@ export function Demonstration({
               </button>
             </div>
           </div>
-        ) : src ? (
+        ) : documentHtml ? (
           <iframe
             key={run}
             id="demonstration-player"
             ref={frame}
-            src={src}
+            srcDoc={documentHtml}
             title="Демонстрация презентации"
             allow="fullscreen; autoplay"
             onLoad={loaded}

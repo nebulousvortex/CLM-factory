@@ -6,12 +6,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import importlib.util
 import secrets
+from pathlib import Path
+import re
+import tempfile
 from urllib.parse import urlparse
 import uuid
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 from app.converter import validate_settings
 from .config import Config, ROOT
 from .database import Conflict, Repository
@@ -43,7 +47,7 @@ def create_app(config=None):
         yield
         repo.engine.dispose()
 
-    app = FastAPI(title="CLM Studio API", version="0.4.2", lifespan=lifespan, max_body_size=2_000_000)
+    app = FastAPI(title="CLM Studio API", version="0.5.0", lifespan=lifespan, max_body_size=2_000_000)
     app.state.repo = repo
 
     @app.middleware("http")
@@ -106,13 +110,46 @@ def create_app(config=None):
         return {
             "status": "ok",
             "engine": "native-pptx",
-            "version": "0.4.2",
+            "version": "0.5.0",
             "pdf": importlib.util.find_spec("fitz") is not None,
         }
 
     @app.get("/api/projects")
     def list_projects():
         return repo.all()
+
+    @app.put("/api/project-file", status_code=201, max_body_size=config.upload_limit)
+    async def open_project_file(request: Request):
+        from .project_archive import import_project
+
+        target = config.data / ("project-upload-" + uuid.uuid4().hex + ".upload")
+        total = 0
+        try:
+            with target.open("wb") as output:
+                async for chunk in request.stream():
+                    total += len(chunk)
+                    if total > config.upload_limit:
+                        raise ValueError("Файл проекта превышает лимит загрузки.")
+                    await asyncio.to_thread(output.write, chunk)
+            return await asyncio.to_thread(import_project, repo, target)
+        finally:
+            target.unlink(missing_ok=True)
+
+    @app.get("/api/projects/{pid}/archive")
+    def save_project_file(pid: str):
+        from .project_archive import export_project
+
+        doc = repo.get(pid)
+        with tempfile.NamedTemporaryFile(suffix=".clmproj", dir=config.data, delete=False) as temporary:
+            target = Path(temporary.name)
+        try:
+            export_project(doc, config.directory(pid), target)
+            name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", doc["name"]).strip(" .") or "project"
+            return FileResponse(target, filename=name + ".clmproj", media_type="application/zip",
+                                background=BackgroundTask(target.unlink, missing_ok=True))
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
 
     @app.post("/api/projects", status_code=201)
     def create_project(body: ProjectCreate):
@@ -205,6 +242,24 @@ def create_app(config=None):
     def build_async(pid: str, body: SettingsInput):
         job = enqueue_build(pid, body)
         return {"jobId": job["id"], "status": job["status"]}
+
+    @app.post("/api/projects/{pid}/preview")
+    def preview(pid: str, body: SettingsInput):
+        from app.converter import preview_document
+
+        doc = repo.get(pid)
+        if doc["status"] not in ("ready", "building"):
+            raise Conflict("Дождитесь обработки проекта.")
+        return {"html": preview_document(doc, config.directory(pid), normalized(pid, body))}
+
+    @app.get("/runtime/{path:path}", include_in_schema=False)
+    def player_runtime(path: str):
+        allowed = {"player.css", "player.js", "navigation.js", "scene-runtime.js",
+                   "vendor/reset.css", "vendor/reveal.css", "vendor/reveal.js"}
+        if path not in allowed:
+            raise HTTPException(404)
+        source = ROOT / ("vendor/reveal" if path.startswith("vendor/") else "app/player") / path.split("/")[-1]
+        return FileResponse(source)
 
     @app.post("/api/projects/{pid}/build", deprecated=True)
     async def legacy_build(pid: str, body: SettingsInput):

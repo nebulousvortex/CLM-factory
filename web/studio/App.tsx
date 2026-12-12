@@ -35,6 +35,45 @@ export function App() {
     [uploadKey, setUploadKey] = useState(0);
   const token = useRef(0),
     saves = useRef(new SaveQueue()).current;
+  const projectFile = useRef<HTMLInputElement>(null);
+  const [openingFile, setOpeningFile] = useState(false);
+  async function openProjectFile(file: File | undefined) {
+    if (!file) return;
+    if (
+      !file.name.toLowerCase().endsWith(".clmproj") ||
+      !file.size ||
+      file.size > 600 * 1024 * 1024
+    )
+      return error("Выберите файл .clmproj размером до 600 МБ.");
+    const generation = ++token.current;
+    setOpeningFile(true);
+    setView("processing");
+    setProject(null);
+    setProcessing({
+      title: "Открываем проект",
+      message: file.name,
+      progress: 0,
+      failed: false,
+    });
+    try {
+      const response = await fetch("/api/project-file", {
+        method: "PUT",
+        body: file,
+      });
+      const value = await response.json();
+      if (!response.ok)
+        throw new Error(value.error || "Не удалось открыть проект.");
+      await refresh();
+      if (generation === token.current) await open(value.id);
+    } catch (e) {
+      if (generation === token.current) {
+        error(message(e));
+        setProcessing((p) => ({ ...p, failed: true, message: message(e) }));
+      }
+    } finally {
+      setOpeningFile(false);
+    }
+  }
   const error = (text: string) => setToast(text);
   useEffect(() => {
     document.body.classList.toggle("editor-mode", view === "editor");
@@ -260,7 +299,7 @@ export function App() {
           <div>
             Состояние сервера<small id="engine-state">{engine}</small>
           </div>
-          <span className="version">v0.4</span>
+          <span className="version">v0.5</span>
         </div>
       </aside>
       <main>
@@ -270,6 +309,29 @@ export function App() {
               <h1>Презентации</h1>
               <p>Откройте проект или загрузите PPTX.</p>
             </div>
+            {view === "upload" && (
+              <>
+                <input
+                  ref={projectFile}
+                  type="file"
+                  accept=".clmproj"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    void openProjectFile(file);
+                  }}
+                />
+                <button
+                  id="open-project-file"
+                  className="button secondary"
+                  disabled={openingFile}
+                  onClick={() => projectFile.current?.click()}
+                >
+                  Открыть проект
+                </button>
+              </>
+            )}
           </div>
           {view === "upload" && (
             <section

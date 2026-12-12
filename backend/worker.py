@@ -31,6 +31,10 @@ def execute(repo, job):
         publish(status="analyzing", progress=5, message="Читаем структуру PPTX")
         project = repo.get(pid)
         project.update(inspect_pptx(directory / "source.pptx"))
+        if project.pop("restoredProject", False):
+            from app.converter import validate_settings
+
+            project["settings"] = validate_settings(project["settings"], project)
         project.update(
             mode="native", warning="Объектный импорт PPTX. Проверьте отчёт совместимости и внешний вид перед экспортом."
         )
@@ -41,7 +45,16 @@ def execute(repo, job):
                 status="rendering", progress=10 + round(done / total * 85), message=f"Готовим слайд {done} из {total}"
             )
 
-        render_pptx(directory / "source.pptx", directory, project, progress)
+        from app.fonts import project_font
+
+        font = directory / "import-font.ttf"
+        with project_font(font if font.is_file() else None):
+            render_pptx(directory / "source.pptx", directory, project, progress)
+        notice = directory / "font-license.txt"
+        if notice.is_file():
+            import shutil
+
+            shutil.copy2(notice, directory / "assets/fonts/OFL-Liberation.txt")
         if (directory / "source.pdf").exists():
             reference = directory / "reference"
             reference.mkdir(exist_ok=True)

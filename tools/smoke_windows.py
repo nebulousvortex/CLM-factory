@@ -118,6 +118,18 @@ document.save(p.with_suffix('.pdf'))
                 time.sleep(.2)
             assert project['status'] == 'ready' and project['hasReference']
             assert any(item['kind'] == 'video' for item in project['mediaReport']['files'])
+            preview = request('/api/projects/' + pid + '/preview', 'POST', {})
+            assert '/runtime/player.js' in preview['html'] and 'studioPreview' in preview['html']
+            assert not (output / 'data' / pid / 'builds').exists(), 'Preview created an export'
+            portable = request('/api/projects/' + pid + '/archive')
+            restored = request('/api/project-file', 'PUT', portable)
+            assert restored['id'] != pid
+            for _ in range(300):
+                imported = request('/api/projects/' + restored['id'])
+                assert imported['status'] != 'error', imported.get('message')
+                if imported['status'] == 'ready': break
+                time.sleep(.2)
+            assert imported['status'] == 'ready' and imported['hasReference']
             job = request('/api/projects/' + pid + '/builds', 'POST', {})
             for _ in range(300):
                 result = request('/api/jobs/' + job['jobId'])
@@ -135,7 +147,7 @@ document.save(p.with_suffix('.pdf'))
             try: request('/api/health')
             except OSError: pass
             else: raise AssertionError('The desktop server survived closing its window')
-            print('Portable smoke passed: isolated PATH, native launcher, one instance, GIF, WMF, PDF, export and shutdown.')
+            print('Portable smoke passed: isolated PATH, native launcher, one instance, GIF, WMF, PDF, fast preview, project transfer, export and shutdown.')
         finally:
             if process.poll() is None:
                 if window: api.PostMessageW(window, 0x0010, 0, 0)

@@ -11,8 +11,8 @@ const {chromium, expect} = require('./browser-runtime.cjs');
   const context = await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'dark'});
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  let project, builds = 0;
-  page.on('request', request => {if (request.method() === 'POST' && request.url().endsWith('/builds')) builds++;});
+  let project, previews = 0, builds = 0;
+  page.on('request', request => {if(request.method()==='POST'){if(request.url().endsWith('/preview'))previews++;if(request.url().endsWith('/builds'))builds++;}});
   try {
     project = await (await context.request.post(base + '/api/projects', {data:{name:'Demonstration ' + Date.now()}})).json();
     const url = `${base}/api/projects/${project.id}`;
@@ -36,14 +36,14 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     const counter = value => expect(player.locator('#counter')).toHaveText(value + ' / 3');
     let release;
     const gate = new Promise(resolve => {release=resolve;});
-    await page.route('**/builds', async route => {await gate;await route.continue();});
+    await page.route('**/preview', async route => {await gate;await route.continue();});
     await launch.click();
     await expect(dialog.getByRole('status')).toHaveText('Подготавливаем показ…');
     await dialog.getByRole('button',{name:'Закрыть показ'}).click();
     await expect(dialog).toHaveCount(0);
     await launch.click(); release();
-    await counter(1); await page.unroute('**/builds');
-    assert.equal(builds,1,'closing and reopening shares a pending build');
+    await counter(1); await page.unroute('**/preview');
+    assert.equal(previews,1,'closing and reopening shares a pending preview');assert.equal(builds,0,'demonstration never builds a ZIP');
     await expect(player.locator('#next')).toHaveCSS('color','rgb(241, 244, 250)');
     await expect(player.locator('#counter')).toHaveCSS('color','rgb(241, 244, 250)');
     await player.locator('[data-hotspot-id=open-branch]').click();await counter(2);
@@ -59,7 +59,7 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     await expect(player.locator('#toc')).not.toBeVisible();await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
     await expect(launch).toBeFocused();
-    await launch.click();await counter(1);assert.equal(builds,1,'unchanged presentation reuses the built player');
+    await launch.click();await counter(1);assert.equal(previews,1,'unchanged presentation reuses the preview');
     await dialog.getByRole('button',{name:'На весь экран'}).click();
     await expect.poll(()=>page.evaluate(()=>document.fullscreenElement?.className)).toBe('demonstration-shell');
     await page.screenshot({path:path.join(out,'fullscreen.png')});
@@ -75,18 +75,21 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     await page.locator('[data-tree-slide=s001] strong').click();
     await page.getByRole('radio',{name:'По умолчанию: Слайд 2',exact:true}).check();
     await page.locator('#graph-dialog-close').click();
-    await launch.click();await counter(1);assert.equal(builds,2);
+    await launch.click();await counter(1);assert.equal(previews,2);
     await player.locator('#next').click();await counter(2);
     await dialog.getByRole('button',{name:'Закрыть показ'}).click();
-    // A cached player may have been removed from disk: retry prepares a new one.
+    // A failed preview request can be retried without an export job.
+    await page.locator('[data-tree-slide=s001] strong').click();
+    await page.getByRole('radio',{name:'По умолчанию: Слайд 3',exact:true}).check();
+    await page.locator('#graph-dialog-close').click();
     let fail = true;
-    await page.route('**/builds/**/presentation/index.html',async route=>{
-      if(fail){fail=false;await route.fulfill({status:404,contentType:'text/html',body:'Not found'});}
+    await page.route('**/preview',async route=>{
+      if(fail){fail=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Preview temporarily unavailable'})});}
       else await route.continue();
     });
     await launch.click();await expect(dialog.getByRole('alert')).toBeVisible();
     await dialog.getByRole('button',{name:'Повторить',exact:true}).click();await counter(1);
-    assert.equal(builds,3);await page.unroute('**/builds/**/presentation/index.html');
+    assert.equal(previews,4);assert.equal(builds,0);await page.unroute('**/preview');
     await dialog.getByRole('button',{name:'Закрыть показ'}).click();
     // Starting from a fullscreen editor keeps both the player and exit controls usable.
     await page.locator('#tree-fullscreen').click();
@@ -96,12 +99,12 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     await dialog.getByRole('button',{name:'Закрыть показ'}).click();
     await expect.poll(()=>page.evaluate(()=>document.fullscreenElement?.id)).toBe('editor-view');
     await page.locator('#tree-fullscreen').click();
-    await expect(page.locator('#tree-download')).toHaveAttribute('href',/presentation\.zip$/);
+    assert.equal(builds,0);await page.locator('#tree-build').click();await page.locator('#tree-result').waitFor({state:'visible'});await expect(page.locator('#tree-download')).toHaveAttribute('href',/presentation\.zip$/);assert.equal(builds,1);
     const current = await (await context.request.get(url)).json();
-    assert.equal(current.settings.navigation.slides.s001.defaultLink,'branch');
+    assert.equal(current.settings.navigation.slides.s001.defaultLink,'main');
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({passed:true,realPlayer:true,branchAndReturn:true,history:true,keyboard:true,restart:true,escape:true,fullscreen:true,tablet:true,cachedBuild:true,latestEdits:true,retry:true,pendingClose:true,out},null,2));
-  } finally {
+    console.log(JSON.stringify({passed:true,realPlayer:true,branchAndReturn:true,history:true,keyboard:true,restart:true,escape:true,fullscreen:true,tablet:true,cachedPreview:true,noZipForPreview:true,latestEdits:true,retry:true,pendingClose:true,out},null,2));
+  } catch (error) { console.error(errors); throw error; } finally {
     if(project)await context.request.delete(`${base}/api/projects/${project.id}`);
     await browser.close();
   }

@@ -256,6 +256,7 @@ const nodeTypes = { slide: Thumbnail },
   edgeTypes = { route: Route };
 
 export type GraphHandle = {
+  focus: (id: string) => void;
   positions: () => Record<string, Point>;
   fit: () => void;
   cancel: () => void;
@@ -350,6 +351,18 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
   const positions = () =>
     Object.fromEntries(api.getNodes().map((n) => [n.id, n.position]));
   useImperativeHandle(ref, () => ({
+    focus: (id) => {
+      setSelected(null);
+      setRemap(false);
+      setIsolate(false);
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })));
+      const node = api.getNode(id);
+      if (node)
+        void api.setCenter(node.position.x + W / 2, node.position.y + H / 2, {
+          zoom: 1,
+          duration: 0,
+        });
+    },
     positions,
     fit,
     cancel: () => {
