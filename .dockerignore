@@ -20,3 +20,5 @@ docs/INTERFACE-REVIEW.md
 
 .env.*
 !.env.example
+
+*.clmproj

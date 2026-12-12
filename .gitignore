@@ -35,3 +35,5 @@ docs/INTERFACE-REVIEW.md
 /tests/real-browser.cjs
 /tests/layout-qa.cjs
 /tests/media-visual.cjs
+
+*.clmproj

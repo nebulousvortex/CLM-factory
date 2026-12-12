@@ -31,7 +31,7 @@ def main():
         if (forbidden.intersection(path.parts)
                 or ('tests' in path.parts and 'output' in path.parts)
                 or path.name.startswith('.env') and path.name != '.env.example'
-                or path.suffix.lower() in {'.pptx', '.ppt', '.pdf', '.zip', '.sqlite3', '.log', '.pem', '.key'}
+                or path.suffix.lower() in {'.pptx', '.ppt', '.pdf', '.zip', '.clmproj', '.sqlite3', '.log', '.pem', '.key'}
                 or 'gothampro' in path.name.lower()):
             findings.append((name, 'local or private file'))
         content = git('show', ':' + name)

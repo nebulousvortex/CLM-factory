@@ -48,19 +48,25 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     const preview=page.locator('[data-tree-slide=s001] iframe');
     await preview.waitFor(); await preview.contentFrame().locator('.clm-scene').waitFor();
     await preview.contentFrame().locator('body').evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(image=>image.decode().catch(()=>{})));});
-    // The iframe and graph resize independently after fonts load. Wait for a
-    // stable thumbnail before comparing themes, including on slower CI hosts.
-    let darkPreview=await preview.screenshot(), stableFrames=0;
-    await expect.poll(async()=>{
-      const current=await preview.screenshot();
-      stableFrames=current.equals(darkPreview)?stableFrames+1:0;
-      darkPreview=current;
-      return stableFrames;
-    },{intervals:[100],timeout:10000}).toBeGreaterThanOrEqual(3);
+    // Compare the rendered content, independent of graph zoom and pointer focus.
+    const slideAppearance=()=>preview.contentFrame().locator('html').evaluate(root=>[root,...root.querySelectorAll('*')].map(node=>{
+      const style=getComputedStyle(node);
+      return ['color','backgroundColor','backgroundImage','fill','stroke','fontFamily','fontSize','textShadow','filter','mixBlendMode','colorScheme'].map(key=>style[key]);
+    }));
+    const darkAppearance=await slideAppearance();
+    assert.ok(await preview.evaluate(node=>{
+      for(let element=node;element;element=element.parentElement)if(getComputedStyle(element).filter!=='none')return false;
+      return true;
+    }),'dark theme does not filter slide colors');
     await picker().selectOption('light'); await theme('light');
-    await expect.poll(async()=>(await preview.screenshot()).equals(darkPreview),{
-      message:'theme does not recolor slide thumbnails',timeout:10000,
-    }).toBe(true);
+    assert.deepEqual(await slideAppearance(),darkAppearance,'theme preserves slide colors and typography');
+    const filters=await preview.evaluate(node=>{
+      const result=[];
+      for(let element=node;element;element=element.parentElement)result.push(getComputedStyle(element).filter);
+      return result;
+    });
+    assert.ok(filters.every(value=>value==='none'),'the slide is not recolored through an ancestor filter');
+    await expect(preview).toHaveCSS('color-scheme','light');
     await picker().selectOption('dark'); await theme('dark');
     const after=await(await context.request.get(`${base}/api/projects/${project.id}`)).json();
     assert.equal(after.revision,before.revision,'theme is independent of presentation settings');
