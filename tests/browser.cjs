@@ -1,3 +1,4 @@
+const {openProjectMenu}=require('./browser-runtime.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,11 +22,11 @@ async function main(){
   const creation=page.waitForResponse(r=>r.url().endsWith('/api/projects')&&r.request().method()==='POST');
   await page.locator('#import').click();ownedProject=(await(await creation).json()).id;
   await page.locator('#editor-view').waitFor({state:'visible'});
-  await page.locator('#tree-slides').click();
+  await openProjectMenu(page);await page.locator('#tree-slides').click();
   assert.equal(await page.locator('.slide-item').count(),3);
   await page.getByRole('checkbox',{name:'Включить слайд 2',exact:true}).uncheck();
   await page.locator('.slide-item').nth(2).getByRole('button',{name:'Выше: слайд 3',exact:true}).click();
-  await page.locator('#editor-slides .graph-dialog-heading button').click();await page.locator('#tree-options').click();
+  await page.locator('#editor-slides .graph-dialog-heading button').click();await openProjectMenu(page);await page.locator('#tree-options').click();
   await page.locator('#title').fill('Browser verified CLM');
   await page.locator('#transition').selectOption('zoom');
   await page.locator('#editor-options .graph-dialog-heading button').click();await page.locator('#tree-build').click();await page.locator('#tree-result').waitFor({state:'visible'});

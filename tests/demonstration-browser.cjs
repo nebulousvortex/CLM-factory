@@ -1,3 +1,4 @@
+const {openProjectMenu}=require('./browser-runtime.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -92,13 +93,13 @@ const {chromium, expect} = require('./browser-runtime.cjs');
     assert.equal(previews,4);assert.equal(builds,0);await page.unroute('**/preview');
     await dialog.getByRole('button',{name:'Закрыть показ'}).click();
     // Starting from a fullscreen editor keeps both the player and exit controls usable.
-    await page.locator('#tree-fullscreen').click();
+    await openProjectMenu(page);await page.locator('#tree-fullscreen').click();
     await launch.click();await counter(1);
     await dialog.getByRole('button',{name:'На весь экран'}).click();
     await expect.poll(()=>page.evaluate(()=>document.fullscreenElement?.className)).toBe('demonstration-shell');
     await dialog.getByRole('button',{name:'Закрыть показ'}).click();
     await expect.poll(()=>page.evaluate(()=>document.fullscreenElement?.id)).toBe('editor-view');
-    await page.locator('#tree-fullscreen').click();
+    await openProjectMenu(page);await page.locator('#tree-fullscreen').click();
     assert.equal(builds,0);await page.locator('#tree-build').click();await page.locator('#tree-result').waitFor({state:'visible'});await expect(page.locator('#tree-download')).toHaveAttribute('href',/presentation\.zip$/);assert.equal(builds,1);
     const current = await (await context.request.get(url)).json();
     assert.equal(current.settings.navigation.slides.s001.defaultLink,'main');

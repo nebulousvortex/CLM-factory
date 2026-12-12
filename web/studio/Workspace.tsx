@@ -7,6 +7,7 @@ import { Feedback } from "./Feedback";
 import { Dialog } from "./Dialog";
 import { SlideEditor } from "./SlideEditor";
 import { ThemePicker } from "./Theme";
+import { ProjectMenu } from "./ProjectMenu";
 import { Demonstration } from "./Demonstration";
 import { ScenarioChecks } from "./ScenarioChecks";
 import { checkScenario } from "./scenario";
@@ -192,10 +193,17 @@ export function Workspace({
     try {
       await saves.wait(project.id);
       const response = await fetch(`/api/projects/${project.id}/archive`);
-      if (!response.ok)
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        if (response.status === 404 && !detail.error)
+          throw new Error(
+            "Скачивание проекта недоступно в запущенной версии сервера. Перезапустите студию и обновите страницу.",
+          );
         throw new Error(
-          (await response.json()).error || "Не удалось сохранить проект.",
+          detail.error ||
+            `Не удалось скачать проект (код ${response.status}). Повторите попытку.`,
         );
+      }
       const url = URL.createObjectURL(await response.blob()),
         link = document.createElement("a");
       link.href = url;
@@ -311,7 +319,6 @@ export function Workspace({
             </p>
           </div>
           <div className="mind-toolbar">
-            <ThemePicker />
             <button
               id="tree-undo"
               aria-label="Отменить действие"
@@ -344,61 +351,6 @@ export function Workspace({
               </button>
             )}
             <button
-              id="tree-slides"
-              className="button secondary small"
-              onClick={() => setPanel("slides")}
-            >
-              Слайды
-            </button>
-            <button
-              className="button secondary small"
-              aria-label="Управление картой"
-              onClick={() => setPanel("help")}
-            >
-              ?
-            </button>
-            <button
-              id="tree-options"
-              title="Параметры CLM и отчёт совместимости"
-              className="button secondary small"
-              onClick={() => setPanel("options")}
-            >
-              Параметры{issues.length ? ` · ${issues.length}` : ""}
-            </button>
-            <button
-              id="tree-check-scenario"
-              className="button secondary small"
-              onClick={() => setPanel("scenario")}
-            >
-              Сценарий
-              {scenarioIssues.length ? ` · ${scenarioIssues.length}` : ""}
-            </button>
-            <button
-              id="tree-project-file"
-              className="button secondary small"
-              disabled={savingProject || building}
-              onClick={() => void saveProjectFile()}
-            >
-              {savingProject ? "Сохраняем…" : "Скачать проект"}
-            </button>
-            <button
-              id="tree-fullscreen"
-              aria-pressed={expanded}
-              className="button secondary small"
-              onClick={async () => {
-                if (expanded) leaveFullscreen();
-                else {
-                  try {
-                    await editor.current!.requestFullscreen();
-                  } catch {
-                    setFallback(true);
-                  }
-                }
-              }}
-            >
-              {expanded ? "Свернуть" : "Развернуть"}
-            </button>
-            <button
               id="tree-demonstrate"
               className="button secondary small"
               disabled={!slides.length}
@@ -414,6 +366,67 @@ export function Workspace({
             >
               {building ? "Собираем…" : "Собрать CLM"}
             </button>
+            <ProjectMenu>
+              <button
+                id="tree-slides"
+                className="button secondary small"
+                onClick={() => setPanel("slides")}
+              >
+                Слайды
+              </button>
+              <button
+                className="button secondary small"
+                aria-label="Управление картой"
+                onClick={() => setPanel("help")}
+              >
+                Управление картой
+              </button>
+              <button
+                id="tree-options"
+                title="Параметры CLM и отчёт совместимости"
+                className="button secondary small"
+                onClick={() => setPanel("options")}
+              >
+                Параметры{issues.length ? ` · ${issues.length}` : ""}
+              </button>
+              <button
+                id="tree-check-scenario"
+                className="button secondary small"
+                onClick={() => setPanel("scenario")}
+              >
+                Сценарий
+                {scenarioIssues.length ? ` · ${scenarioIssues.length}` : ""}
+              </button>
+              <button
+                id="tree-project-file"
+                className="button secondary small"
+                disabled={savingProject || building}
+                onClick={() => void saveProjectFile()}
+              >
+                {savingProject ? "Сохраняем…" : "Скачать проект"}
+              </button>
+              <button
+                id="tree-fullscreen"
+                aria-pressed={expanded}
+                className="button secondary small"
+                onClick={async () => {
+                  if (expanded) leaveFullscreen();
+                  else {
+                    try {
+                      await editor.current!.requestFullscreen();
+                    } catch {
+                      setFallback(true);
+                    }
+                  }
+                }}
+              >
+                {expanded ? "Свернуть" : "Развернуть"}
+              </button>
+              <div className="project-menu-theme">
+                <span>Тема</span>
+                <ThemePicker />
+              </div>
+            </ProjectMenu>
           </div>
         </div>
         <div className="mind-status">

@@ -1,2 +1,2 @@
 const playwright=require('@playwright/test');
-module.exports={...playwright,chromium:{launch(options={}){return playwright.chromium.launch({...options,channel:process.env.CLM_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});}}};
+module.exports={...playwright,async openProjectMenu(page){const button=page.locator("#project-menu-button");if(await button.count()&&await button.getAttribute("aria-expanded")!=="true")await button.click();},chromium:{launch(options={}){return playwright.chromium.launch({...options,channel:process.env.CLM_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});}}};

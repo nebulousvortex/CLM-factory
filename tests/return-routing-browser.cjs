@@ -1,3 +1,4 @@
+const {openProjectMenu}=require('./browser-runtime.cjs');
 /* Shared ancestor returns must remain legible and preserve authored playback. */
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),{pathToFileURL}=require('node:url');
@@ -64,14 +65,14 @@ page.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStar
     let edited=await(await context.request.get(`${base}/api/projects/${pid}`)).json();assert.equal(edited.settings.navigation.slides.s005.links[1].target,'s001');assert.equal(edited.settings.navigation.slides.s005.hotspots[0].target,'s001');
     await page.locator('#tree-undo').click();await page.locator('#tree-save-state').filter({hasText:'Настройки сохранены'}).waitFor();
     edited=await(await context.request.get(`${base}/api/projects/${pid}`)).json();assert.deepEqual(edited.settings.navigation.slides,slides);await page.keyboard.press('Escape');
-    await page.getByRole('combobox',{name:'Тема оформления'}).selectOption('dark');
+    await openProjectMenu(page);await page.getByRole('combobox',{name:'Тема оформления'}).selectOption('dark');
     await page.setViewportSize({width:768,height:1000});
     await expect(legend).toBeVisible();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'legend does not overflow a tablet viewport');
     assert.ok((await page.locator('#path-tree').boundingBox()).height>300);
     await page.screenshot({path:path.join(out,'return-map-tablet.png')});
     await page.setViewportSize({width:1600,height:1000});
-    await page.locator('#tree-fullscreen').click();
+    await openProjectMenu(page);await page.locator('#tree-fullscreen').click();
     await expect.poll(()=>page.evaluate(()=>!!document.fullscreenElement)).toBe(true);
     await legend.getByRole('button',{name:'Возвраты',exact:true}).click();
     await expect(page.locator('.mind-wire[data-route-kind=return]')).toHaveCount(0);

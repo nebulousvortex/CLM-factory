@@ -1767,3 +1767,58 @@ body:not(.editor-mode) main {
   color: var(--muted);
   font-size: 13px;
 }
+.project-menu {
+  position: relative;
+}
+#project-menu-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 5px;
+}
+.project-menu-panel {
+  position: absolute;
+  z-index: 100;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 270px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 130px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 28px #0003;
+}
+.project-menu-panel[hidden] {
+  display: none;
+}
+.project-menu-panel .button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 10px;
+}
+.project-menu-panel .button:hover {
+  background: var(--surface-subtle);
+}
+.project-menu-theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  margin-top: 5px;
+  padding: 10px;
+  font-size: 13px;
+}
+.project-menu-theme .theme-picker select {
+  width: 150px;
+}
