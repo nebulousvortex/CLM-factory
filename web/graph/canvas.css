@@ -20,6 +20,12 @@
   padding: 0;
   border-radius: 8px;
 }
+.flow-slide {
+  transition: opacity 0.12s;
+}
+.flow-slide.route-unrelated {
+  opacity: 0.35;
+}
 .flow-viewport .react-flow__node:focus-visible {
   outline: 2px solid #aebeff;
   outline-offset: 4px;
@@ -96,4 +102,49 @@
   border-radius: 36px;
   background: rgba(156, 181, 238, 0.055);
   border: 1px solid rgba(156, 181, 238, 0.035);
+}
+
+.map-route-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  margin-right: auto;
+}
+.mind-view-tools .map-route-filter,
+.mind-view-tools .map-route-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+  color: #d4dde9;
+}
+.mind-view-tools .map-route-filter svg {
+  color: var(--route-color);
+  flex-shrink: 0;
+}
+.mind-view-tools .map-route-filter small {
+  color: #a7b5ca;
+  font-size: 10px;
+}
+.mind-view-tools .map-route-filter[aria-pressed="false"] {
+  color: #a7b5ca;
+}
+.mind-view-tools .map-route-filter[aria-pressed="false"] span {
+  text-decoration: line-through;
+}
+.mind-view-tools .map-route-filter[aria-pressed="false"] svg {
+  color: #758398;
+}
+.mind-view-tools .map-route-reset {
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mind-view-tools .map-route-filter:hover,
+.mind-view-tools .map-route-reset:hover {
+  background: #3e5069;
 }

@@ -1,10 +1,16 @@
 export type Point = { x: number; y: number };
+export type RouteKind = "default" | "additional" | "return";
+export type PortSide = "left" | "right" | "top" | "bottom";
 export type RoutedPath = {
   d: string;
   points: Point[];
   feedback: boolean;
+  kind: RouteKind;
   arrow: number;
   end: Point;
+  start: Point;
+  sourceSide: PortSide;
+  targetSide: PortSide;
   label: Point;
 };
 export type Slide = {
@@ -75,6 +81,7 @@ declare global {
       ) => string | null;
     };
     CLMMap: {
+      connectionKinds: (config: Presentation) => Record<string, RouteKind>;
       mainPath: (config: Presentation) => string[];
       automatic: (config: Presentation) => boolean;
       routes: (

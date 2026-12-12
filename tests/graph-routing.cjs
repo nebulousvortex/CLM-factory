@@ -54,3 +54,84 @@ const began=performance.now(),largePoints=map.arrange(large),largeRoutes=map.rou
 assertAvoidsCards(large,largePoints,largeRoutes);assert.equal(Object.keys(largeRoutes).length,78);
 console.log(JSON.stringify({passed:true,mainAndBranchLanes:true,returnTracks:tracks,distinctEntries:true,noCardIntersections:true,topologyPreserved:true}));
 console.log(JSON.stringify({nestedReturns:true,manualPositions:true,slides:60,edges:78,routingMs:Math.round(elapsed)}));
+
+// Return semantics follow the graph, independently of numbering and geometry.
+for (const name of ids.slice(2,7)) {
+  assert.equal(routes[name+'|'+name+'-1'].kind,'return');
+  assert.equal(changed[name+'|'+name+'-1'].kind,'return');
+}
+assert.equal(routes['menu|menu-1'].kind,'additional');
+assert.equal(routes['branch-e|branch-e-0'].kind,'default','joining the main continuation is not a return');
+const fork={slides:['root','choice','finish','a','aa','b','bb','c','cc','d','dd','sub','deep'].map(id=>({id})),navigation:{enabled:true,schemaVersion:2,slides:{}}};
+function setFork(source,targets){fork.navigation.slides[source]={links:targets.map((target,i)=>({id:source+'-'+i,target})),defaultLink:targets.length?source+'-0':null};}
+setFork('root',['choice']);setFork('choice',['finish','a','b','c','d']);setFork('finish',[]);
+for(const name of ['a','b','c','d']){setFork(name,[name+name,'choice']);setFork(name+name,['finish','choice']);}
+fork.navigation.slides.aa.links.push({id:'nested',target:'sub'});
+setFork('sub',['deep','aa','choice']);setFork('deep',['aa','choice']);
+const originalFork=JSON.stringify(fork),kinds=map.connectionKinds(fork);
+for(const name of ['a','aa','b','bb','c','cc','d','dd'])assert.equal(kinds[name+'|'+name+'-1'],'return');
+assert.equal(kinds['sub|sub-1'],'return','nested return to the local fork');
+assert.equal(kinds['sub|sub-2'],'return','nested return to the outer fork');
+assert.equal(kinds['deep|deep-0'],'return','a default link can also return');
+assert.equal(kinds['deep|deep-1'],'return');
+assert.equal(kinds['aa|nested'],'additional');
+assert.equal(JSON.stringify(fork),originalFork);
+fork.slides=[fork.slides[0],...fork.slides.slice(1).reverse()];
+assert.deepEqual(map.connectionKinds(fork),kinds,'slide order does not determine a return');
+setFork('deep',['finish','choice']);
+assert.equal(map.connectionKinds(fork)['deep|deep-0'],'default','reassigning a return updates its classification');
+// Cross-branch destinations and joins may have smaller numbers or lie to the
+// left; neither makes them ancestors of the source.
+setFork('root',['choice','b']);setFork('bb',['a','choice']);
+assert.equal(map.connectionKinds(fork)['bb|bb-0'],'default');
+assert.equal(map.connectionKinds(fork)['bb|bb-1'],'additional','choice is bypassed by a second entry');
+assert.equal(Object.keys(map.connectionKinds({slides:[]})).length,0);
+console.log(JSON.stringify({logicalReturns:true,fourBranches:true,nestedForks:true,defaultReturns:true,reassignment:true,slideOrderIndependent:true}));
+
+const forkQuality=JSON.parse(originalFork),forkPoints=map.arrange(forkQuality),forkRoutes=map.routes(forkQuality,forkPoints,.65);
+assertAvoidsCards(forkQuality,forkPoints,forkRoutes);
+for(const [key,route] of Object.entries(forkRoutes)){
+  const [source]=key.split('|'),target=forkQuality.navigation.slides[source].links.find(l=>source+'|'+l.id===key).target;
+  if(route.kind!=='return')assert.ok(forkPoints[target].x>forkPoints[source].x,'forward joins follow the whole fork');
+  const a=forkPoints[source],b=forkPoints[target];
+  assert.ok(route.sourceSide==='top'||route.sourceSide==='bottom'?route.start.y===a.y+(route.sourceSide==='bottom'?118:0):route.start.x===a.x+(route.sourceSide==='right'?190:0));
+  assert.ok(route.targetSide==='top'||route.targetSide==='bottom'?route.end.y===b.y+(route.targetSide==='bottom'?118:0):route.end.x===b.x+(route.targetSide==='right'?190:0));
+}
+assert.ok(Object.values(forkRoutes).some(r=>r.targetSide==='top'));
+assert.ok(Object.values(forkRoutes).some(r=>r.targetSide==='bottom'));
+const vertical={slides:['root','step','end'].map(id=>({id})),navigation:{enabled:true,schemaVersion:2,slides:{root:{links:[{id:'one',target:'step'}],defaultLink:'one'},step:{links:[{id:'two',target:'end'}],defaultLink:'two'},end:{links:[]}},canvas:{mode:'manual',positions:{root:{x:80,y:240},step:{x:80,y:500},end:{x:80,y:760}}}}};
+const verticalPoints=map.layout(vertical),verticalRoutes=map.routes(vertical,verticalPoints);
+for(const route of Object.values(verticalRoutes)){assert.equal(route.sourceSide,'bottom');assert.equal(route.targetSide,'top');assert.equal(route.points.length,2,'stacked slides connect directly instead of circling around cards');}
+assertAvoidsCards(vertical,verticalPoints,verticalRoutes);
+console.log(JSON.stringify({forwardJoins:true,cardBoundaryPorts:true,verticalManualLayout:true}));
+
+// An incoming continuation and outgoing branches share the same card side.
+// Their ports must be ordered together, including reflected manual layouts.
+const corridor={slides:['root','hub','approach','near','far','end'].map(id=>({id})),navigation:{enabled:true,schemaVersion:2,slides:{}}};
+for(const [source,targets] of Object.entries({root:['hub','approach'],hub:['end','near','far'],approach:['hub'],near:['end','hub'],far:['end','hub'],end:[]})){
+  corridor.navigation.slides[source]={links:targets.map((target,i)=>({id:source+'-'+i,target})),defaultLink:targets.length?source+'-0':null};
+}
+const coordinates={root:{x:80,y:240},hub:{x:628,y:240},approach:{x:354,y:572},near:{x:902,y:572},far:{x:902,y:884},end:{x:1176,y:240}};
+function crossings(a,b){
+  let count=0;
+  for(let i=1;i<a.length;i++)for(let j=1;j<b.length;j++){
+    const p=a[i-1],q=a[i],r=b[j-1],s=b[j];
+    if((p.x===q.x)===(r.x===s.x))continue;
+    const [v,w,h,k]=p.x===q.x?[p,q,r,s]:[r,s,p,q];
+    if(v.x>Math.min(h.x,k.x)&&v.x<Math.max(h.x,k.x)&&h.y>Math.min(v.y,w.y)&&h.y<Math.max(v.y,w.y))count++;
+  }
+  return count;
+}
+for(const mirrorX of [false,true])for(const mirrorY of [false,true])for(const zoom of [.25,.55,1.3]){
+  const points=Object.fromEntries(Object.entries(coordinates).map(([id,p])=>[id,{x:mirrorX?1256-p.x:p.x,y:mirrorY?480-p.y:p.y}]));
+  const before=JSON.stringify({corridor,points}),paths=map.routes(corridor,points,zoom),blue=paths['approach|approach-0'];
+  for(const name of ['hub-1','hub-2']){
+    const green=paths['hub|'+name];
+    assert.equal(blue.targetSide,green.sourceSide);
+    assert.ok(mirrorX?blue.end.x>green.start.x:blue.end.x<green.start.x,'incoming and outgoing ports occupy separate banks');
+    assert.equal(crossings(blue.points,green.points),0,'an incoming continuation must not cross an outgoing branch');
+  }
+  assertAvoidsCards(corridor,points,paths);
+  assert.equal(JSON.stringify({corridor,points}),before,'corridor ordering never moves cards or changes topology');
+}
+console.log(JSON.stringify({jointPortOrdering:true,reflectedCorridors:true,zooms:3,positionsPreserved:true}));

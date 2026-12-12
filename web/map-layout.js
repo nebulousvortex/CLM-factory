@@ -199,13 +199,104 @@
     }
     return null;
   }
+  const normals = {
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 },
+    top: { x: 0, y: -1 },
+    bottom: { x: 0, y: 1 },
+  };
+  function portPoint(box, side, offset) {
+    return side === "left" || side === "right"
+      ? { x: box.x + (side === "right" ? box.w : 0), y: box.y + offset }
+      : { x: box.x + offset, y: box.y + (side === "bottom" ? box.h : 0) };
+  }
+  function sideRoute(a, b, boxes, reserved, options) {
+    const outward = normals[options.sourceSide],
+      inward = normals[options.targetSide],
+      start = options.startPoint,
+      end = {
+        x: options.endPoint.x + inward.x * (options.inset || 0),
+        y: options.endPoint.y + inward.y * (options.inset || 0),
+      },
+      s = { x: start.x + outward.x * 20, y: start.y + outward.y * 20 },
+      t = { x: end.x + inward.x * 20, y: end.y + inward.y * 20 },
+      candidates = [],
+      spacing = options.spacing || 20;
+    if (s.x === t.x || s.y === t.y) candidates.push([start, s, t, end]);
+    candidates.push(
+      [start, s, { x: s.x, y: t.y }, t, end],
+      [start, s, { x: t.x, y: s.y }, t, end],
+    );
+    for (const x of new Set([
+      (s.x + t.x) / 2,
+      ...boxes.flatMap((box) => [box.x - spacing, box.x + box.w + spacing]),
+    ]))
+      candidates.push([start, s, { x, y: s.y }, { x, y: t.y }, t, end]);
+    for (const y of new Set(
+      [
+        (s.y + t.y) / 2,
+        options.channel,
+        ...boxes.flatMap((box) => [box.y - spacing, box.y + box.h + spacing]),
+      ].filter(Number.isFinite),
+    ))
+      candidates.push([start, s, { x: s.x, y }, { x: t.x, y }, t, end]);
+    function score(points) {
+      let cost = points.length * 18,
+        collisions = 0;
+      for (let i = 1; i < points.length; i++) {
+        const p = points[i - 1],
+          q = points[i];
+        for (const box of boxes)
+          if (
+            !(
+              (i === 1 && box === a) ||
+              (i === points.length - 1 && box === b)
+            ) &&
+            intersects(p, q, box)
+          )
+            collisions++;
+        cost +=
+          Math.abs(p.x - q.x) +
+          Math.abs(p.y - q.y) +
+          segmentCost(p, q, reserved, spacing);
+      }
+      return { cost, collisions };
+    }
+    let best,
+      bestScore = { cost: Infinity, collisions: Infinity };
+    for (const candidate of candidates) {
+      const points = simplify(candidate),
+        value = score(points);
+      if (
+        value.collisions < bestScore.collisions ||
+        (value.collisions === bestScore.collisions &&
+          value.cost < bestScore.cost)
+      ) {
+        best = points;
+        bestScore = value;
+      }
+    }
+    if (bestScore.collisions) {
+      const detour = search(s, t, boxes, reserved, spacing);
+      if (detour) {
+        const points = simplify([start, ...detour, end]);
+        if (score(points).collisions < bestScore.collisions) best = points;
+      }
+    }
+    return best;
+  }
   function route(a, b, boxes, reserved, options = {}) {
+    if (
+      (options.sourceSide && options.sourceSide !== "right") ||
+      (options.targetSide && options.targetSide !== "left")
+    )
+      return sideRoute(a, b, boxes, reserved, options);
     const spacing = options.spacing || 20,
       end = {
-        x: b.x - (options.inset || 0),
-        y: options.endY ?? b.y + b.h * 0.42,
+        x: (options.endPoint?.x ?? b.x) - (options.inset || 0),
+        y: options.endPoint?.y ?? options.endY ?? b.y + b.h * 0.42,
       };
-    const start = { x: a.x + a.w, y: a.y + a.h * 0.42 };
+    const start = options.startPoint || { x: a.x + a.w, y: a.y + a.h * 0.42 };
     if (
       start.y === end.y &&
       end.x > start.x &&
@@ -331,6 +422,57 @@
         }));
     });
   }
+  function connectionKinds(config) {
+    const edges = edgesOf(config),
+      successors = new Map(config.slides.map((s) => [s.id, []])),
+      predecessors = new Map(config.slides.map((s) => [s.id, []]));
+    for (const edge of edges) {
+      successors.get(edge.source).push(edge.target);
+      predecessors.get(edge.target).push(edge.source);
+    }
+    const entry = config.slides[0]?.id,
+      reachable = new Set(entry ? [entry] : []),
+      order = [...reachable];
+    for (let i = 0; i < order.length; i++)
+      for (const target of successors.get(order[i]))
+        if (!reachable.has(target)) {
+          reachable.add(target);
+          order.push(target);
+        }
+    // A return targets a dominator: a slide every entry path to its source
+    // passes through. Unlike card coordinates or slide numbers, this remains
+    // valid for nested branches, cycles and manually rearranged slides.
+    const dominators = new Map(
+      order.map((id) => [id, id === entry ? new Set([id]) : new Set(order)]),
+    );
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const id of order.slice(1)) {
+        const parents = predecessors.get(id).filter((p) => reachable.has(p)),
+          shared = new Set(
+            [...dominators.get(parents[0])].filter((ancestor) =>
+              parents.every((parent) => dominators.get(parent).has(ancestor)),
+            ),
+          );
+        shared.add(id);
+        if (shared.size !== dominators.get(id).size) {
+          dominators.set(id, shared);
+          changed = true;
+        }
+      }
+    }
+    return Object.fromEntries(
+      edges.map((edge) => [
+        key(edge),
+        dominators.get(edge.source)?.has(edge.target)
+          ? "return"
+          : edge.isDefault
+            ? "default"
+            : "additional",
+      ]),
+    );
+  }
   function arrange(config) {
     const ids = config.slides.map((s) => s.id),
       valid = new Set(ids),
@@ -374,6 +516,77 @@
           if (!assigned.has(to)) branch(to, columns.get(source) + 1);
     }
     ids.forEach((id) => branch(id));
+    // Reserve columns for the whole fork before placing its shared continuation.
+    // Condensing cycles keeps ranking finite for arbitrary authored graphs.
+    const kinds = connectionKinds(config),
+      forward = edgesOf(config).filter((edge) => kinds[key(edge)] !== "return"),
+      adjacency = new Map(ids.map((id) => [id, []]));
+    for (const edge of forward) adjacency.get(edge.source).push(edge.target);
+    const indices = new Map(),
+      low = new Map(),
+      stack = [],
+      onStack = new Set(),
+      components = [],
+      componentOf = new Map();
+    let serial = 0;
+    function visit(id) {
+      indices.set(id, serial);
+      low.set(id, serial++);
+      stack.push(id);
+      onStack.add(id);
+      for (const target of adjacency.get(id)) {
+        if (!indices.has(target)) {
+          visit(target);
+          low.set(id, Math.min(low.get(id), low.get(target)));
+        } else if (onStack.has(target))
+          low.set(id, Math.min(low.get(id), indices.get(target)));
+      }
+      if (low.get(id) === indices.get(id)) {
+        const members = [];
+        let member;
+        do {
+          member = stack.pop();
+          onStack.delete(member);
+          componentOf.set(member, components.length);
+          members.push(member);
+        } while (member !== id);
+        components.push(members);
+      }
+    }
+    ids.forEach((id) => {
+      if (!indices.has(id)) visit(id);
+    });
+    const starts = components.map((members) =>
+        Math.min(...members.map((id) => columns.get(id))),
+      ),
+      widths = components.map(
+        (members, i) =>
+          Math.max(...members.map((id) => columns.get(id))) - starts[i] + 1,
+      ),
+      successors = components.map(() => new Set()),
+      indegree = components.map(() => 0),
+      ranks = components.map(() => 0);
+    for (const edge of forward) {
+      const source = componentOf.get(edge.source),
+        target = componentOf.get(edge.target);
+      if (source !== target && !successors[source].has(target)) {
+        successors[source].add(target);
+        indegree[target]++;
+      }
+    }
+    const queue = components.map((_, i) => i).filter((i) => !indegree[i]);
+    for (let i = 0; i < queue.length; i++)
+      for (const target of successors[queue[i]]) {
+        ranks[target] = Math.max(
+          ranks[target],
+          ranks[queue[i]] + widths[queue[i]],
+        );
+        if (!--indegree[target]) queue.push(target);
+      }
+    for (const id of ids) {
+      const component = componentOf.get(id);
+      columns.set(id, ranks[component] + columns.get(id) - starts[component]);
+    }
     // Reuse a level as soon as its horizontal interval is free. Only overlapping
     // branches compete for levels; the main continuation remains at level zero.
     const spans = lanes.map((lane, index) => ({
@@ -527,6 +740,7 @@
       : !Object.keys(canvas?.positions || {}).length;
   }
   function routes(config, positions, zoom = 1) {
+    const kinds = connectionKinds(config);
     const boxes = config.slides
         .filter((s) => positions[s.id])
         .map((s) => ({ id: s.id, ...positions[s.id], w: W, h: H })),
@@ -563,8 +777,84 @@
       if (!outgoing.has(e.source)) outgoing.set(e.source, []);
       outgoing.get(e.source).push(e);
     }
+    const sides = new Map(),
+      sourcePorts = new Map();
+    for (const e of edges) {
+      const a = byId.get(e.source),
+        b = byId.get(e.target),
+        vertical = Math.abs(b.x - a.x) < W * 0.5,
+        diagonal = Math.abs(b.y - a.y) > H * 0.75;
+      let sourceSide = "right",
+        targetSide = "left";
+      if (kinds[key(e)] !== "return") {
+        if (vertical && diagonal) {
+          sourceSide = b.y > a.y ? "bottom" : "top";
+          targetSide = b.y > a.y ? "top" : "bottom";
+        } else if (diagonal) {
+          if (outgoing.get(e.source).length > 2)
+            sourceSide = b.y > a.y ? "bottom" : "top";
+          if (incoming.get(e.target).length > 2)
+            targetSide = a.y < b.y ? "top" : "bottom";
+        } else if (b.x + W < a.x) {
+          sourceSide = "left";
+          targetSide = "right";
+        }
+      }
+      sides.set(key(e), { sourceSide, targetSide });
+    }
+    for (const [source, links] of outgoing)
+      for (const side of ["left", "right", "top", "bottom"]) {
+        const group = links.filter(
+          (e) => sides.get(key(e)).sourceSide === side,
+        );
+        group.sort(
+          (a, b) =>
+            Math.abs(byId.get(a.target).y - byId.get(source).y) -
+              Math.abs(byId.get(b.target).y - byId.get(source).y) ||
+            key(a).localeCompare(key(b)),
+        );
+        group.forEach((e, i) =>
+          sourcePorts.set(
+            key(e),
+            portPoint(
+              byId.get(source),
+              side,
+              side === "left" || side === "right"
+                ? H * 0.42
+                : 30 + ((W - 60) * (group.length - i)) / (group.length + 1),
+            ),
+          ),
+        );
+      }
     const ports = new Map();
-    for (const [target, links] of incoming) {
+    for (const [target, incomingLinks] of incoming) {
+      for (const side of ["right", "top", "bottom"]) {
+        const group = incomingLinks.filter(
+            (e) => sides.get(key(e)).targetSide === side,
+          ),
+          length = side === "right" ? H : W;
+        group.sort(
+          (a, b) =>
+            Math.abs(byId.get(a.source).y - byId.get(target).y) -
+              Math.abs(byId.get(b.source).y - byId.get(target).y) ||
+            key(a).localeCompare(key(b)),
+        );
+        group.forEach((e, i) =>
+          ports.set(key(e), {
+            point: portPoint(
+              byId.get(target),
+              side,
+              20 + ((length - 40) * (i + 1)) / (group.length + 1),
+            ),
+            entry: 20,
+            gap: (length - 40) / (group.length + 1),
+          }),
+        );
+      }
+      const links = incomingLinks.filter(
+        (e) => sides.get(key(e)).targetSide === "left",
+      );
+      if (!links.length) continue;
       const b = byId.get(target),
         anchor = b.y + H * 0.42;
       const first =
@@ -616,6 +906,59 @@
           );
         }
     }
+    // Incoming and outgoing wires on one side share a single port order.
+    // Separate allocation can interleave them and create an avoidable crossing
+    // immediately outside the card, even when each group is ordered correctly.
+    for (const box of boxes)
+      for (const side of ["left", "right", "top", "bottom"]) {
+        const ins = (incoming.get(box.id) || []).filter(
+            (e) => sides.get(key(e)).targetSide === side,
+          ),
+          outs = (outgoing.get(box.id) || []).filter(
+            (e) => sides.get(key(e)).sourceSide === side,
+          );
+        if (!ins.length || !outs.length) continue;
+        const horizontal = side === "top" || side === "bottom",
+          length = horizontal ? W : H,
+          axis = horizontal ? "x" : "y",
+          normal = horizontal ? "y" : "x",
+          entries = [
+            ...ins.map((edge) => ({
+              edge,
+              input: true,
+              peer: byId.get(edge.source),
+            })),
+            ...outs.map((edge) => ({
+              edge,
+              input: false,
+              peer: byId.get(edge.target),
+            })),
+          ];
+        entries.sort((a, b) => {
+          const aBank = Math.sign(a.peer[axis] - box[axis]),
+            bBank = Math.sign(b.peer[axis] - box[axis]);
+          return (
+            aBank - bBank ||
+            (Math.abs(a.peer[normal] - box[normal]) -
+              Math.abs(b.peer[normal] - box[normal])) *
+              (aBank > 0 ? -1 : 1) ||
+            key(a.edge).localeCompare(key(b.edge)) ||
+            Number(a.input) - Number(b.input)
+          );
+        });
+        const gap = (length - 40) / (entries.length + 1);
+        entries.forEach(({ edge, input }, i) => {
+          const point = portPoint(box, side, 20 + gap * (i + 1));
+          if (input)
+            ports.set(key(edge), {
+              ...ports.get(key(edge)),
+              point,
+              y: point.y,
+              gap,
+            });
+          else sourcePorts.set(key(edge), point);
+        });
+      }
     const order = [...edges].sort((a, b) => {
       const aa = byId.get(a.source),
         ab = byId.get(a.target),
@@ -642,11 +985,14 @@
       const a = byId.get(e.source),
         b = byId.get(e.target),
         port = ports.get(key(e)),
+        side = sides.get(key(e)),
+        startPoint = sourcePorts.get(key(e)),
+        endPoint = port.point || { x: b.x, y: port.y },
         feedback = b.x <= a.x,
         band = [Math.min(a.y, b.y), Math.max(a.y, b.y)].join(":");
       const outer = b.x < groupLeft.get(e.source) && a.y !== b.y;
-      const side = a.y > b.y ? "below" : "above",
-        corridor = outer ? side + ":" + a.y : band;
+      const outerSide = a.y > b.y ? "below" : "above",
+        corridor = outer ? outerSide + ":" + a.y : band;
       const intervals = corridors.get(corridor) || [],
         left = Math.min(a.x, b.x) - Math.max(20, port.entry),
         right = Math.max(a.x + W, b.x);
@@ -662,7 +1008,7 @@
         corridors.set(corridor, intervals);
       }
       const channel = outer
-        ? side === "below"
+        ? outerSide === "below"
           ? a.y + H + 20 + track * spacing
           : a.y - 20 - track * spacing
         : a.y !== b.y
@@ -671,14 +1017,17 @@
       const peers = outgoing.get(e.source),
         rank = peers.indexOf(e);
       const points = route(a, b, boxes, reserved, {
+        ...side,
+        startPoint,
+        endPoint,
         endY: port.y,
         entry: port.entry,
         exit: 20 + rank * 14,
         inset: 4 / Math.max(0.04, zoom),
         spacing,
         channel,
-        below: outer && side === "below" ? a.y + H + 20 : undefined,
-        above: outer && side === "above" ? a.y - 20 : undefined,
+        below: outer && outerSide === "below" ? a.y + H + 20 : undefined,
+        above: outer && outerSide === "above" ? a.y - 20 : undefined,
       });
       const lineSegments = segments(points);
       reserved.push(...lineSegments.slice(1, -1));
@@ -691,8 +1040,11 @@
         d: svg(points),
         points,
         feedback,
+        kind: kinds[key(e)],
         arrow: Math.min(7 / Math.max(0.04, zoom), Math.max(2, port.gap * 0.7)),
-        end: { x: b.x, y: port.y },
+        start: startPoint,
+        end: endPoint,
+        ...side,
         label: horizontal
           ? { x: (horizontal[0].x + horizontal[1].x) / 2, y: horizontal[0].y }
           : points[0],
@@ -706,6 +1058,7 @@
     automatic,
     layout,
     routes,
+    connectionKinds,
     metrics: { width: W, height: H, gapX: GAP_X, gapY: GAP_Y },
     path: (a, b, boxes, direction = "next", inset = 0) =>
       svg(route(a, b, [...new Set([a, b, ...boxes])], [], { inset })),

@@ -1,7 +1,7 @@
 /* Shared ancestor returns must remain legible and preserve authored playback. */
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),{pathToFileURL}=require('node:url');
-const {chromium}=require('./browser-runtime.cjs');
+const {chromium,expect}=require('./browser-runtime.cjs');
 (async()=>{
   const base=process.env.CLM_TEST_BASE||'http://127.0.0.1:8000',out=path.join(__dirname,'output/return-routing-'+Date.now());fs.mkdirSync(out,{recursive:true});
   const browser=await chromium.launch({headless:true}),context=await browser.newContext({viewport:{width:1600,height:1000}}),page=await context.newPage(),errors=[];let pid;
@@ -18,6 +18,25 @@ page.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStar
     assert.equal((await context.request.post(`${base}/api/projects/${pid}/settings`,{data:settings})).status(),200);
     await page.goto(base);await page.getByRole('button',{name:project.name,exact:true}).click();await page.locator('#path-tree[data-ready=true]').waitFor();
     assert.equal(await page.locator('[data-tree-slide]').count(),8);
+    const wires=page.locator('.mind-wire'),legend=page.getByRole('group',{name:'Видимость путей'});
+    await expect(wires).toHaveCount(13);
+    await expect(page.locator('.mind-wire[data-route-kind=return]')).toHaveCount(5);
+    await expect(page.locator('.mind-wire[data-route-kind=additional]')).toHaveCount(1);
+    await expect(page.locator('.mind-wire[data-route-kind=return]').first()).toHaveCSS('stroke','rgb(237, 182, 106)');
+    const unchanged=await(await context.request.get(`${base}/api/projects/${pid}`)).json();
+    await legend.getByRole('button',{name:'Возвраты',exact:true}).click();
+    await expect(page.locator('.mind-wire[data-route-kind=return]')).toHaveCount(0);
+    await expect(wires).toHaveCount(8);
+    await legend.getByRole('button',{name:'Дополнительные',exact:true}).focus();await page.keyboard.press('Space');
+    await expect(wires).toHaveCount(7);
+    await legend.getByRole('button',{name:'Скрыть все пути'}).click();await expect(wires).toHaveCount(0);
+    await expect(page.locator('[data-tree-slide]')).toHaveCount(8);
+    await page.getByRole('button',{name:'Вписать дерево',exact:true}).click();
+    await legend.getByRole('button',{name:'Показать все пути'}).click();await expect(wires).toHaveCount(13);
+    await page.getByRole('button',{name:'Вписать дерево',exact:true}).click();
+    const afterVisibility=await(await context.request.get(`${base}/api/projects/${pid}`)).json();
+    assert.equal(afterVisibility.revision,unchanged.revision,'legend visibility does not save presentation changes');
+    assert.deepEqual(afterVisibility.settings,unchanged.settings);
     const positions=await page.locator('[data-tree-slide]').evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>{const matrix=new DOMMatrix(n.closest('.react-flow__node').style.transform);return[n.dataset.treeSlide,{x:matrix.m41,y:matrix.m42}];})));
     assert.equal(positions.s001.y,positions.s002.y);assert.equal(positions.s002.y,positions.s008.y);
     assert.equal(new Set([3,4,5,6,7].map(n=>positions[id(n)].y)).size,1);
@@ -30,6 +49,11 @@ page.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStar
     await page.screenshot({path:path.join(out,'return-map.png')});
     const edge=page.locator('[data-edge-source=s005][data-edge-link=route-5-1]');await edge.focus();await page.keyboard.press('Enter');
     assert.equal(await page.locator('.mind-wire[opacity="0.18"]').count(),12);
+    await legend.getByRole('button',{name:'Возвраты',exact:true}).click();
+    await expect(page.locator('#tree-edge-tools')).toHaveCount(0);
+    await expect(page.locator('.mind-edge-hit[data-edge-source=s005][data-edge-link=route-5-1]')).toHaveCount(0);
+    await legend.getByRole('button',{name:'Возвраты',exact:true}).click();
+    await edge.focus();await page.keyboard.press('Enter');
     // React Flow's reconnect control follows the separately routed input port.
     const reconnect=page.locator('.react-flow__edge[data-id="s005|route-5-1"] .react-flow__edgeupdater-target');
     const handle=await reconnect.boundingBox(),destination=await page.locator('[data-tree-slide=s001]').boundingBox();
@@ -40,6 +64,20 @@ page.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStar
     let edited=await(await context.request.get(`${base}/api/projects/${pid}`)).json();assert.equal(edited.settings.navigation.slides.s005.links[1].target,'s001');assert.equal(edited.settings.navigation.slides.s005.hotspots[0].target,'s001');
     await page.locator('#tree-undo').click();await page.locator('#tree-save-state').filter({hasText:'Настройки сохранены'}).waitFor();
     edited=await(await context.request.get(`${base}/api/projects/${pid}`)).json();assert.deepEqual(edited.settings.navigation.slides,slides);await page.keyboard.press('Escape');
+    await page.getByRole('combobox',{name:'Тема оформления'}).selectOption('dark');
+    await page.setViewportSize({width:768,height:1000});
+    await expect(legend).toBeVisible();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'legend does not overflow a tablet viewport');
+    assert.ok((await page.locator('#path-tree').boundingBox()).height>300);
+    await page.screenshot({path:path.join(out,'return-map-tablet.png')});
+    await page.setViewportSize({width:1600,height:1000});
+    await page.locator('#tree-fullscreen').click();
+    await expect.poll(()=>page.evaluate(()=>!!document.fullscreenElement)).toBe(true);
+    await legend.getByRole('button',{name:'Возвраты',exact:true}).click();
+    await expect(page.locator('.mind-wire[data-route-kind=return]')).toHaveCount(0);
+    await page.screenshot({path:path.join(out,'return-map-hidden.png')});
+    await legend.getByRole('button',{name:'Показать все пути'}).click();
+    await page.evaluate(()=>document.exitFullscreen());
     await page.locator('#tree-build').click();await page.locator('#tree-result').waitFor({state:'visible'});
     const zip=path.join(out,'presentation.zip'),download=await page.locator('#tree-download').getAttribute('href');fs.writeFileSync(zip,await(await context.request.get(base+download)).body());
     const unpack=path.join(out,'unpacked');execFileSync('python',['-m','zipfile','-e',zip,unpack]);

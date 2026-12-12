@@ -7,6 +7,7 @@ import { Feedback } from "./Feedback";
 import { Dialog } from "./Dialog";
 import { SlideEditor } from "./SlideEditor";
 import { ThemePicker } from "./Theme";
+import { Demonstration } from "./Demonstration";
 import { api, delay, message, post, type SaveQueue } from "./api";
 import {
   connectionAction,
@@ -54,9 +55,11 @@ export function Workspace({
     (project.engineVersion || 0) >= 2 ? project.lastBuild || null : null,
   );
   const [building, setBuilding] = useState(false),
+    [demonstrating, setDemonstrating] = useState(false),
     [expanded, setExpanded] = useState(false),
     [fallback, setFallback] = useState(false);
   const mounted = useRef(true);
+  const buildTask = useRef<Promise<Build> | null>(null);
   useEffect(() => {
     mounted.current = true;
     saves.initialize(project.id, project.revision);
@@ -138,6 +141,7 @@ export function Workspace({
   actions.current = { undo, leaveFullscreen };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if (editor.current?.querySelector("#demonstration[open]")) return;
       if (
         event.key === "Escape" &&
         editor.current?.classList.contains("tree-expanded") &&
@@ -180,29 +184,46 @@ export function Workspace({
       settings: { ...current.current.settings, ...value },
     });
   }
+  function prepareBuild(reuse = false): Promise<Build> {
+    if (buildTask.current) return buildTask.current;
+    if (reuse && result) return Promise.resolve(result);
+    if (!included(current.current).length)
+      return Promise.reject(new Error("Выберите хотя бы один слайд."));
+    const task = (async () => {
+      setBuilding(true);
+      try {
+        await saves.wait(project.id);
+        const value = payload(current.current),
+          version = saves.version(project.id);
+        const task = await post<{ jobId: string }>(
+          `/api/projects/${project.id}/builds`,
+          value,
+        );
+        let job: { status: string; error?: string; result: Build };
+        do {
+          await delay(300);
+          job = await api(`/api/jobs/${task.jobId}`);
+        } while (job.status === "queued" || job.status === "running");
+        if (job.status === "error") throw new Error(job.error);
+        if (saves.version(project.id) !== version)
+          throw new Error(
+            "Презентация изменилась во время сборки. Запустите показ ещё раз.",
+          );
+        if (mounted.current) setResult(job.result);
+        return job.result;
+      } finally {
+        buildTask.current = null;
+        if (mounted.current) setBuilding(false);
+      }
+    })();
+    buildTask.current = task;
+    return task;
+  }
   async function build() {
-    if (!slides.length) return onError("Выберите хотя бы один слайд.");
-    setBuilding(true);
     try {
-      await saves.wait(project.id);
-      const value = payload(current.current),
-        version = saves.version(project.id);
-      const task = await post<{ jobId: string }>(
-        `/api/projects/${project.id}/builds`,
-        value,
-      );
-      let job: { status: string; error?: string; result: Build };
-      do {
-        await delay(300);
-        job = await api(`/api/jobs/${task.jobId}`);
-      } while (job.status === "queued" || job.status === "running");
-      if (job.status === "error") throw new Error(job.error);
-      if (mounted.current && saves.version(project.id) === version)
-        setResult(job.result);
+      await prepareBuild();
     } catch (error) {
       if (mounted.current) onError(message(error));
-    } finally {
-      if (mounted.current) setBuilding(false);
     }
   }
   function reorder(id: string, delta: number) {
@@ -311,6 +332,14 @@ export function Workspace({
               {expanded ? "Свернуть" : "Развернуть"}
             </button>
             <button
+              id="tree-demonstrate"
+              className="button secondary small"
+              disabled={!slides.length}
+              onClick={() => setDemonstrating(true)}
+            >
+              Демонстрация
+            </button>
+            <button
               id="tree-build"
               className="button primary small"
               disabled={building}
@@ -325,10 +354,6 @@ export function Workspace({
             {saveState}
           </span>
           <span id="tree-message" role="status" />
-          <div className="mind-legend">
-            <span>— По умолчанию</span>
-            <span>┄ Дополнительные переходы</span>
-          </div>
         </div>
         <GraphCanvas
           ref={graph}
@@ -384,6 +409,17 @@ export function Workspace({
           </a>
         </div>
       </section>
+      {demonstrating && (
+        <Demonstration
+          title={draft.settings.title || project.name}
+          prepare={(force) => prepareBuild(!force)}
+          onClose={() => setDemonstrating(false)}
+          onOptions={() => {
+            setDemonstrating(false);
+            setPanel("options");
+          }}
+        />
+      )}
       {panel === "help" && (
         <Dialog
           id="map-help"
@@ -403,6 +439,13 @@ export function Workspace({
               <li>
                 Нажмите на слайд, чтобы разместить области для дополнительных
                 переходов.
+              </li>
+              <li>
+                Наведите на слайд, чтобы проследить его связи. В режиме «Связи
+                слайда» выбирайте карточки на полотне: останутся только их входы
+                и выходы, а «Вписать» приблизит выбранный участок. Двойное
+                нажатие открывает редактор слайда, Escape возвращает общий вид
+                связей.
               </li>
               <li>
                 Обведите слайды рамкой или добавьте их к выделению через

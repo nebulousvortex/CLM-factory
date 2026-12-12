@@ -7,6 +7,7 @@ import {
   useMemo,
   forwardRef,
   useImperativeHandle,
+  type CSSProperties,
 } from "react";
 import {
   ReactFlow,
@@ -36,16 +37,21 @@ import type {
   Point,
   Slide,
   RoutedPath,
+  RouteKind,
+  PortSide,
 } from "./types";
 import "./canvas.css";
 
+type SlidePort = { id: string; side: PortSide; offset: number };
 type SlideData = {
   slide: Slide;
   preview: ReturnType<GraphOptions["getPreview"]>;
   active: boolean;
   fixed: boolean;
   next: string | null;
-  inlets: { id: string; y: number }[];
+  inlets: SlidePort[];
+  outlets: SlidePort[];
+  dimmed?: boolean;
 };
 type SlideNode = Node<SlideData, "slide">;
 type RouteData = {
@@ -53,12 +59,20 @@ type RouteData = {
   route: RoutedPath;
   targetNumber: number;
   subdued: boolean;
+  emphasized: boolean;
+  sourceNumber: number;
   hover: (value: string | null) => void;
   select: (edge: Connection) => void;
 };
 type RouteEdge = Edge<RouteData, "route">;
 const W = 190,
   H = 118;
+const routeStyles: Record<RouteKind, { label: string; color: string }> = {
+  default: { label: "По умолчанию", color: "#839df5" },
+  additional: { label: "Дополнительные", color: "#59cba3" },
+  return: { label: "Возвраты", color: "#edb66a" },
+};
+const allPaths = { default: true, additional: true, return: true };
 
 const Thumbnail = memo(function Thumbnail({
   id,
@@ -68,14 +82,14 @@ const Thumbnail = memo(function Thumbnail({
   const updateInternals = useUpdateNodeInternals();
   useEffect(() => {
     updateInternals(id);
-  }, [id, data.inlets, updateInternals]);
+  }, [id, data.inlets, data.outlets, updateInternals]);
   return (
     <div
       data-tree-slide={id}
       data-drag-slide={id}
       tabIndex={0}
       title={`Слайд ${data.slide.number}: ${data.slide.title}`}
-      className={`mind-node mind-slide free-map-node flow-slide ${selected ? "group-selected" : ""} ${data.active ? "selected" : ""} ${data.fixed ? "fixed-start" : ""}`}
+      className={`mind-node mind-slide free-map-node flow-slide ${selected ? "group-selected" : ""} ${data.active ? "selected" : ""} ${data.fixed ? "fixed-start" : ""} ${data.dimmed ? "route-unrelated" : ""}`}
     >
       <div className="map-slide-preview">
         {data.preview?.html ? (
@@ -109,15 +123,25 @@ const Thumbnail = memo(function Thumbnail({
         data-link-target={id}
         aria-label={`Вход перехода: Слайд ${data.slide.number}`}
       />
-      {data.inlets.map((port) => (
+      {[...data.inlets, ...data.outlets].map((port) => (
         <Handle
           key={port.id}
-          type="target"
-          position={Position.Left}
+          type={port.id.startsWith("in-") ? "target" : "source"}
+          position={port.side as Position}
           id={port.id}
           className="route-inlet"
           isConnectable={false}
-          style={{ top: port.y }}
+          style={
+            port.side === "left" || port.side === "right"
+              ? { top: port.offset }
+              : {
+                  left: port.offset,
+                  right: "auto",
+                  top: port.side === "top" ? -4 : "auto",
+                  bottom: port.side === "bottom" ? -4 : "auto",
+                  transform: "translate(-50%, 0)",
+                }
+          }
           aria-hidden
         />
       ))}
@@ -139,7 +163,7 @@ function Route(props: EdgeProps<RouteEdge>) {
     data = props.data!;
   const route = data.route;
   const d = route.d,
-    color = data.meta.isDefault ? "#839df5" : "#59cba3",
+    color = routeStyles[route.kind].color,
     arrow = "route-arrow-" + props.id.replace(/[^\w-]/g, "-");
   return (
     <>
@@ -167,7 +191,9 @@ function Route(props: EdgeProps<RouteEdge>) {
         d={d}
         className={`mind-wire ${props.selected ? "edge-selected" : ""}`}
         data-edge-key={props.id}
-        data-route-kind={route.feedback ? "return" : "forward"}
+        data-route-kind={route.kind}
+        data-source-side={route.sourceSide}
+        data-target-side={route.targetSide}
         data-route-points={JSON.stringify(route.points)}
         opacity={data.subdued ? 0.18 : 1}
         style={{
@@ -184,16 +210,18 @@ function Route(props: EdgeProps<RouteEdge>) {
         opacity={data.subdued ? 0.18 : 1}
         pointerEvents="none"
       />
-      {route.feedback && zoom >= 0.55 && (
+      {(data.emphasized || route.kind === "return") && zoom >= 0.4 && (
         <g
           className="route-destination"
           transform={`translate(${route.label.x},${route.label.y}) scale(${1 / zoom})`}
           opacity={data.subdued ? 0.12 : 1}
           pointerEvents="none"
         >
-          <rect x={-23} y={-10} width={46} height={20} rx={3} />
+          <rect x={-32} y={-10} width={64} height={20} rx={3} />
           <text textAnchor="middle" dominantBaseline="central">
-            К {data.targetNumber}
+            {data.emphasized
+              ? `${data.sourceNumber} → ${data.targetNumber}`
+              : `К ${data.targetNumber}`}
           </text>
         </g>
       )}
@@ -203,9 +231,10 @@ function Route(props: EdgeProps<RouteEdge>) {
         role="button"
         tabIndex={0}
         data-edge-source={props.source}
+        data-edge-target={props.target}
         data-edge-link={data.meta.linkId}
         data-edge-direction="next"
-        aria-label={`Переход на слайд ${data.targetNumber}`}
+        aria-label={`${route.kind === "return" ? "Возврат" : "Переход"} на слайд ${data.targetNumber}`}
         onPointerEnter={() => data.hover(props.id)}
         onPointerLeave={() => data.hover(null)}
         onPointerDown={(e) => {
@@ -237,6 +266,19 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
   const host = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [hoveredNode, setHoveredNode] = useState<string | null>(null);
+  const [isolate, setIsolate] = useState(false);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const currentFocus = snapshot.config.slides.some(
+    (slide) => slide.id === (focusedId || snapshot.active),
+  )
+    ? focusedId || snapshot.active
+    : snapshot.config.slides[0]?.id;
+  const [visiblePaths, setVisiblePaths] = useState(allPaths);
+  const kinds = useMemo(
+    () => window.CLMMap.connectionKinds(snapshot.config),
+    [snapshot.config],
+  );
   const [nodes, setNodes] = useNodesState<SlideNode>([]),
     [pan, setPan] = useState(false),
     [selected, setSelected] = useState<Connection | null>(null),
@@ -260,12 +302,30 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
     let next = { x: 0, y: 0, zoom: 1 };
     for (let pass = 0; pass < 2; pass++) {
       const paths = window.CLMMap.routes(snapshot.config, points, next.zoom);
+      const focus = isolate ? currentFocus : null;
+      const nearby = new Set(focus ? [focus] : []);
+      const shownPaths = Object.entries(paths).filter(([id, path]) => {
+        if (!visiblePaths[path.kind]) return false;
+        const [source] = id.split("|"),
+          index = snapshot.config.slides.findIndex(
+            (slide) => slide.id === source,
+          ),
+          target = window.CLMRoutes.connections(snapshot.config, index).find(
+            (link) => source + "|" + link.id === id,
+          )?.target;
+        if (focus && source !== focus && target !== focus) return false;
+        nearby.add(source);
+        if (target) nearby.add(target);
+        return true;
+      });
       const all = [
-        ...ns.flatMap((n) => [
-          n.position,
-          { x: n.position.x + W, y: n.position.y + H },
-        ]),
-        ...Object.values(paths).flatMap((path) => path.points),
+        ...ns
+          .filter((n) => !focus || nearby.has(n.id))
+          .flatMap((n) => [
+            n.position,
+            { x: n.position.x + W, y: n.position.y + H },
+          ]),
+        ...shownPaths.flatMap(([, path]) => path.points),
       ];
       const left = Math.min(...all.map((p) => p.x)) - 16,
         top = Math.min(...all.map((p) => p.y)) - 16;
@@ -301,19 +361,32 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
     const points = window.CLMMap.layout(snapshot.config);
     const portPlan = window.CLMMap.routes(snapshot.config, points);
     const inlets = Object.fromEntries(
-      snapshot.config.slides.map((slide) => [
-        slide.id,
-        [] as { id: string; y: number }[],
-      ]),
+      snapshot.config.slides.map((slide) => [slide.id, [] as SlidePort[]]),
+    );
+    const outlets = Object.fromEntries(
+      snapshot.config.slides.map((slide) => [slide.id, [] as SlidePort[]]),
     );
     snapshot.config.slides.forEach((source, i) =>
       window.CLMRoutes.connections(snapshot.config, i).forEach((link) => {
         const port = portPlan[source.id + "|" + link.id];
-        if (port && inlets[link.target])
+        if (port && inlets[link.target]) {
           inlets[link.target].push({
             id: "in-" + source.id + "|" + link.id,
-            y: port.end.y - points[link.target].y,
+            side: port.targetSide,
+            offset:
+              port.targetSide === "left" || port.targetSide === "right"
+                ? port.end.y - points[link.target].y
+                : port.end.x - points[link.target].x,
           });
+          outlets[source.id].push({
+            id: "out-" + source.id + "|" + link.id,
+            side: port.sourceSide,
+            offset:
+              port.sourceSide === "left" || port.sourceSide === "right"
+                ? port.start.y - points[source.id].y
+                : port.start.x - points[source.id].x,
+          });
+        }
       }),
     );
     setNodes((old) =>
@@ -329,6 +402,7 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
         data: {
           slide,
           inlets: inlets[slide.id],
+          outlets: outlets[slide.id],
           preview: options.getPreview(slide),
           active: slide.id === snapshot.active,
           fixed: i === 0,
@@ -385,6 +459,8 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
       if (e.key === "Escape") {
         setSelected(null);
         setRemap(false);
+        setIsolate(false);
+        setHoveredNode(null);
         setNodes((ns) => ns.map((n) => ({ ...n, selected: false })));
       }
       if (
@@ -413,8 +489,36 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
   useEffect(() => {
     if (hovered && !planned[hovered]) setHovered(null);
   }, [hovered, planned]);
+  useEffect(() => {
+    if (
+      selected &&
+      !visiblePaths[kinds[selected.source + "|" + selected.linkId]]
+    ) {
+      setSelected(null);
+      setRemap(false);
+    }
+    if (hovered && !visiblePaths[kinds[hovered]]) setHovered(null);
+  }, [visiblePaths, kinds, selected, hovered]);
   const emphasized =
     hovered || (selected ? selected.source + "|" + selected.linkId : null);
+  const focusedNode = isolate ? currentFocus : !emphasized ? hoveredNode : null;
+  const neighbors = new Set(focusedNode ? [focusedNode] : []);
+  if (focusedNode)
+    snapshot.config.slides.forEach((slide, i) =>
+      window.CLMRoutes.connections(snapshot.config, i).forEach((link) => {
+        if (
+          visiblePaths[kinds[slide.id + "|" + link.id]] &&
+          (slide.id === focusedNode || link.target === focusedNode)
+        ) {
+          neighbors.add(slide.id);
+          neighbors.add(link.target);
+        }
+      }),
+    );
+  const displayNodes = nodes.map((node) => ({
+    ...node,
+    data: { ...node.data, dimmed: !!focusedNode && !neighbors.has(node.id) },
+  }));
   const mainIds = window.CLMMap.mainPath(snapshot.config);
   const mainNodes = mainIds
     .map((id) => nodes.find((node) => node.id === id))
@@ -443,10 +547,16 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
         };
         return {
           id: slide.id + "|" + link.id,
+          hidden:
+            !visiblePaths[kinds[slide.id + "|" + link.id]] ||
+            (isolate &&
+              !!focusedNode &&
+              slide.id !== focusedNode &&
+              link.target !== focusedNode),
           type: "route",
           source: slide.id,
           target: link.target,
-          sourceHandle: "out",
+          sourceHandle: "out-" + slide.id + "|" + link.id,
           targetHandle: "in-" + slide.id + "|" + link.id,
           reconnectable:
             selected?.source === slide.id && selected.linkId === link.id
@@ -460,7 +570,16 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
             targetNumber: snapshot.config.slides.find(
               (s) => s.id === link.target,
             )!.number,
-            subdued: !!emphasized && emphasized !== slide.id + "|" + link.id,
+            sourceNumber: slide.number,
+            emphasized:
+              emphasized === slide.id + "|" + link.id ||
+              (!!focusedNode &&
+                (slide.id === focusedNode || link.target === focusedNode)),
+            subdued:
+              (!!emphasized && emphasized !== slide.id + "|" + link.id) ||
+              (!!focusedNode &&
+                slide.id !== focusedNode &&
+                link.target !== focusedNode),
             hover: setHovered,
             select: (edge: Connection) => {
               setSelected(edge);
@@ -496,6 +615,86 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
   return (
     <>
       <div className="mind-view-tools">
+        <div
+          className="map-route-legend"
+          role="group"
+          aria-label="Видимость путей"
+        >
+          {(Object.keys(routeStyles) as RouteKind[]).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className="map-route-filter"
+              data-route-filter={kind}
+              aria-label={routeStyles[kind].label}
+              aria-pressed={visiblePaths[kind]}
+              style={
+                { "--route-color": routeStyles[kind].color } as CSSProperties
+              }
+              onClick={() =>
+                setVisiblePaths((old) => ({ ...old, [kind]: !old[kind] }))
+              }
+            >
+              <svg width="25" height="14" viewBox="0 0 25 14" aria-hidden>
+                <path
+                  d="M0 7H25"
+                  stroke="currentColor"
+                  strokeDasharray={kind === "additional" ? "4 3" : undefined}
+                />
+                <circle
+                  cx="12.5"
+                  cy="7"
+                  r="4"
+                  fill="#242d3b"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+              </svg>
+              <span>{routeStyles[kind].label}</span>
+              <small>
+                {Object.values(kinds).filter((value) => value === kind).length}
+              </small>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="map-route-reset"
+            aria-label="Показать все пути"
+            onClick={() => setVisiblePaths(allPaths)}
+          >
+            Все
+          </button>
+          <button
+            type="button"
+            className="map-route-reset"
+            aria-label="Скрыть все пути"
+            onClick={() =>
+              setVisiblePaths({
+                default: false,
+                additional: false,
+                return: false,
+              })
+            }
+          >
+            Скрыть
+          </button>
+        </div>
+        <button
+          className="tree-action"
+          aria-pressed={isolate}
+          disabled={!snapshot.config.slides.length}
+          title="Выберите слайд на полотне: останутся только его входящие и исходящие связи. Escape — выйти."
+          onClick={() => {
+            setIsolate((value) => !value);
+            setFocusedId(
+              snapshot.active || snapshot.config.slides[0]?.id || null,
+            );
+            setSelected(null);
+            setRemap(false);
+          }}
+        >
+          Связи слайда
+        </button>
         <button
           className="tree-action"
           aria-pressed={!pan}
@@ -553,6 +752,7 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
         data-ready={ready}
         aria-label="Интерактивное дерево презентации"
         ref={host}
+        onPointerLeave={() => setHoveredNode(null)}
       >
         <div
           className="mind-viewport flow-viewport"
@@ -562,7 +762,7 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
           }}
         >
           <ReactFlow<SlideNode, RouteEdge>
-            nodes={nodes}
+            nodes={displayNodes}
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -631,6 +831,11 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
                 setRemap(false);
                 return;
               }
+              if (isolate) {
+                setFocusedId(node.id);
+                setSelected(null);
+                return;
+              }
               if (
                 !e.shiftKey &&
                 !e.ctrlKey &&
@@ -640,6 +845,10 @@ const Canvas = forwardRef<GraphHandle, Props>(function Canvas(options, ref) {
                 options.onSelect(node.id);
             }}
             onNodeDoubleClick={(_, node) => options.onOpen(node.id)}
+            onNodeMouseEnter={(_, node) => setHoveredNode(node.id)}
+            onNodeMouseLeave={() => setHoveredNode(null)}
+            onPaneMouseMove={() => setHoveredNode(null)}
+            onMoveStart={() => setHoveredNode(null)}
             onPaneClick={() => {
               setSelected(null);
               setRemap(false);
