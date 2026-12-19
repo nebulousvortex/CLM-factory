@@ -134,12 +134,25 @@
     document.fonts?.ready.then(()=>{if(states.get(root)===state)fitText(root);});
     const actions=timeline.animations||[];if(!staticMode)prepare(root,timeline);
     for(const canvas of root.querySelectorAll('canvas[data-video]')){
-      const ctx=canvas.getContext('2d');canvas.width=Math.min(1920,Math.max(2,parseFloat(canvas.style.width)));canvas.height=Math.min(1920,Math.max(2,parseFloat(canvas.style.height)));
-      if(canvas.dataset.poster){const image=new Image();image.onload=()=>{if(!state.stopped&&(!video||video.paused))ctx.drawImage(image,0,0,canvas.width,canvas.height);};image.src=canvas.dataset.poster;}
+      const ctx=canvas.getContext('2d');
+      const w=parseFloat(canvas.style.width),h=parseFloat(canvas.style.height);
+      const resolution=canvas.dataset.fit?Math.min(1,1920/Math.max(w,h)):1;
+      canvas.width=Math.min(1920,Math.max(2,w*resolution));
+      canvas.height=Math.min(1920,Math.max(2,h*resolution));
+      function paint(source){
+        const {width,height}=canvas,fit=canvas.dataset.fit;
+        if(!fit){ctx.drawImage(source,0,0,width,height);return;}
+        const w=source.videoWidth||source.naturalWidth,h=source.videoHeight||source.naturalHeight;
+        if(!w||!h)return;
+        const scale=(fit==='cover'?Math.max:Math.min)(width/w,height/h);
+        const dw=w*scale,dh=h*scale;
+        ctx.clearRect(0,0,width,height);ctx.drawImage(source,(width-dw)/2,(height-dh)/2,dw,dh);
+      }
+      if(canvas.dataset.poster){const image=new Image();image.onload=()=>{if(!state.stopped&&(!video||video.paused))paint(image);};image.src=canvas.dataset.poster;}
       let video=null;if(staticMode)continue;
       video=document.createElement('video');video.className='clm-offscreen-video';video.muted=true;video.playsInline=true;video.loop=canvas.dataset.loop==='1';video.preload='auto';video.src=canvas.dataset.video;video.setAttribute('playsinline','');document.body.append(video);
       const item={video,frame:0};state.videos.push(item);
-      function draw(){if(state.stopped)return;if(video.readyState>=2)ctx.drawImage(video,0,0,canvas.width,canvas.height);item.frame=requestAnimationFrame(draw);}
+      function draw(){if(state.stopped)return;if(video.readyState>=2)paint(video);item.frame=requestAnimationFrame(draw);}
       video.addEventListener('loadeddata',()=>{draw();item.resume=true;if(!state.paused)video.play().catch(()=>{});},{once:true});
     }
     function schedule(fn,delay){const job={fn,remaining:delay,due:0,timer:0};state.jobs.add(job);arm(job);}

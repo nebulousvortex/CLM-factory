@@ -18,7 +18,10 @@ class MediaStore:
         except (FileNotFoundError,KeyError,json.JSONDecodeError):self.previous={}
     def add(self, target):
         if target in self.cache:return self.cache[target]
-        raw=self.archive.read(target);digest=hashlib.sha256(raw).hexdigest()[:24]
+        return self.add_bytes(target, self.archive.read(target))
+
+    def add_bytes(self, target, raw, *, attachment=False):
+        digest=hashlib.sha256(raw).hexdigest()[:24]
         ext=Path(target).suffix.lower();dest=self.folder/(digest+ext)
         existing=next((r for r in self.records if r['hash']==digest),None)
         if existing:self.cache[target]=existing;return existing
@@ -36,6 +39,8 @@ class MediaStore:
         elif ext in ('.gif','.png','.jpg','.jpeg','.bmp','.tif','.tiff','.webp'):
             from PIL import Image
             with Image.open(io.BytesIO(raw)) as image:
+                if attachment and image.format != ext[1:].upper():
+                    raise ValueError('Формат изображения не соответствует расширению.')
                 width,height=image.size
                 if width*height>80_000_000:raise ValueError('Изображение превышает 80 мегапикселей')
                 animated=getattr(image,'is_animated',False)
@@ -52,7 +57,9 @@ class MediaStore:
                         source=Path(temporary)/('input'+ext);source.write_bytes(raw)
                         scale="scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
                         dest=self.folder/(digest+('.webp' if alpha else '.mp4'))
-                        command=[self.ffmpeg,'-v','error','-y','-i',str(source),'-an','-vf',scale]
+                        command=[self.ffmpeg,'-v','error','-y']
+                        if attachment:command+=['-protocol_whitelist','file','-f','gif' if ext=='.gif' else 'apng']
+                        command+=['-i',str(source),'-an','-vf',scale]
                         command+=['-c:v','libwebp_anim','-quality','86','-loop','0'] if alpha else ['-c:v','libx264','-preset','medium','-crf','24','-pix_fmt','yuv420p','-movflags','+faststart']
                         command.append(str(dest))
                         run=subprocess.run(command,capture_output=True,timeout=240,**background_options())
@@ -71,7 +78,9 @@ class MediaStore:
             if not self.ffmpeg:raise ValueError('Для видео нужен FFmpeg на сервере')
             with tempfile.TemporaryDirectory(prefix='clm-video-') as temporary:
                 source=Path(temporary)/('input'+ext);source.write_bytes(raw);dest=self.folder/(digest+'.mp4')
-                command=[self.ffmpeg,'-v','error','-y','-i',str(source),'-vf',"scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-crf','23','-preset','medium','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(dest)]
+                command=[self.ffmpeg,'-v','error','-y']
+                if attachment:command+=['-protocol_whitelist','file','-f','mov']
+                command+=['-i',str(source),'-vf',"scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-crf','23','-preset','medium','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(dest)]
                 run=subprocess.run(command,capture_output=True,timeout=300,**background_options())
                 if run.returncode:raise ValueError('Не удалось преобразовать видео')
                 poster=self.folder/(digest+'-poster.webp')

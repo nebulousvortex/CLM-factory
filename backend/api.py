@@ -5,6 +5,7 @@ import base64
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
+import hashlib
 import importlib.util
 import json
 import secrets
@@ -19,9 +20,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 from app.converter import validate_settings
+from app.attachments import LayerList, SOURCE_LIMIT, original_entry
 from app.scenario_plan import ScenarioPlan, validate_plan
 from .config import Config, ROOT
 from .database import Conflict, Repository
+from .project_archive import ARCHIVE_LIMIT
 
 
 class ProjectCreate(BaseModel):
@@ -36,6 +39,7 @@ class SettingsInput(BaseModel):
     analytics: bool = True
     allowPartial: bool = False
     navigation: dict | None = None
+    layers: LayerList = Field(default_factory=list)
 
 
 def create_app(config=None):
@@ -121,7 +125,7 @@ def create_app(config=None):
     def list_projects():
         return repo.all()
 
-    @app.put("/api/project-file", status_code=201, max_body_size=config.upload_limit)
+    @app.put("/api/project-file", status_code=201, max_body_size=ARCHIVE_LIMIT)
     async def open_project_file(request: Request):
         from .project_archive import import_project
 
@@ -131,7 +135,7 @@ def create_app(config=None):
             with target.open("wb") as output:
                 async for chunk in request.stream():
                     total += len(chunk)
-                    if total > config.upload_limit:
+                    if total > ARCHIVE_LIMIT:
                         raise ValueError("Файл проекта превышает лимит загрузки.")
                     await asyncio.to_thread(output.write, chunk)
             return await asyncio.to_thread(import_project, repo, target)
@@ -176,6 +180,35 @@ def create_app(config=None):
     def delete_project(pid: str):
         repo.delete(pid)
         return {"deleted": True}
+
+    @app.put("/api/projects/{pid}/attachments", status_code=202, max_body_size=SOURCE_LIMIT)
+    async def upload_attachment(pid: str, name: str, request: Request):
+        project = repo.get(pid)
+        if project["status"] != "ready":
+            raise Conflict("Дождитесь завершения обработки проекта.")
+        original_entry("0" * 64, name)
+        upload_id = uuid.uuid4().hex
+        staged = config.directory(pid) / f".attachment-{upload_id}.upload"
+        digest = hashlib.sha256()
+        size = 0
+        accepted = False
+        try:
+            with staged.open("xb") as output:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > SOURCE_LIMIT:
+                        raise ValueError("Вложение превышает 150 МБ.")
+                    digest.update(chunk)
+                    await asyncio.to_thread(output.write, chunk)
+            if not size:
+                raise ValueError("Вложение пустое.")
+            asset_id = digest.hexdigest()
+            job = repo.enqueue(pid, "attachment", {"assetId": asset_id, "name": name, "uploadId": upload_id})
+            accepted = True
+            return {"jobId": job["id"], "assetId": asset_id, "status": job["status"]}
+        finally:
+            if not accepted:
+                staged.unlink(missing_ok=True)
 
     @app.put("/api/projects/{pid}/{kind}", max_body_size=config.upload_limit)
     async def upload(pid: str, kind: str, request: Request):
@@ -277,6 +310,7 @@ def create_app(config=None):
         return {
             "schemaVersion": 1, "projectId": pid, "importId": project["importId"], "revision": project["revision"],
             "width": project["width"] / 9525, "height": project["height"] / 9525, "slides": slides,
+            "attachments": list(project.get("attachments", {}).values()),
         }
 
     @app.post("/api/projects/{pid}/scenario-plan/validate")

@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .converter import validate_settings
+from .attachments import LayerList
 
 
 Ref = Annotated[str, Field(min_length=1, max_length=80)]
@@ -43,6 +44,7 @@ class ScenarioPlan(PlanModel):
     mainRoute: list[Ref] = Field(min_length=1, max_length=500)
     terminalSlides: list[Ref] = Field(default_factory=list, max_length=500)
     actions: list[Action] = Field(max_length=2500)
+    layers: LayerList | None = None
 
 
 def normalized(text):
@@ -183,10 +185,13 @@ def validate_plan(project, plan, objects_for):
     settings = None
     if not any(item["severity"] == "error" for item in issues):
         try:
-            settings = validate_settings({
+            raw_settings = {
                 **(project.get("settings") or {}), "order": order,
                 "navigation": {"enabled": True, "mode": "graph", "schemaVersion": 2, "slides": rules},
-            }, project)
+            }
+            if plan.layers is not None:
+                raw_settings["layers"] = [layer.model_dump() for layer in plan.layers]
+            settings = validate_settings(raw_settings, project)
         except ValueError as error:
             issue("invalid_navigation", str(error))
     return {

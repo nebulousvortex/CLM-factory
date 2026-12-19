@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 def execute(repo, job):
     from app.converter import inspect_pptx, render_pdf, build
+    from app.attachments import original_entry, prepare_attachment
     from app.native import render_pptx
 
     pid = job["project_id"]
@@ -50,6 +51,11 @@ def execute(repo, job):
         font = directory / "import-font.ttf"
         with project_font(font if font.is_file() else None):
             render_pptx(directory / "source.pptx", directory, project, progress)
+        if project.get("attachments"):
+            project["attachments"] = {
+                asset_id: prepare_attachment(directory, asset_id, asset["name"])
+                for asset_id, asset in project["attachments"].items()
+            }
         notice = directory / "font-license.txt"
         if notice.is_file():
             import shutil
@@ -74,6 +80,27 @@ def execute(repo, job):
             message="Готово",
         )
         return {"projectId": pid}
+    if job["kind"] == "attachment":
+        payload = job["payload"]
+        asset_id, name = payload["assetId"], payload["name"]
+        attachments = repo.get(pid).get("attachments", {})
+        staged = directory / f".attachment-{payload['uploadId']}.upload"
+        if asset_id not in attachments:
+            original = directory / original_entry(asset_id, name)
+            original.parent.mkdir(exist_ok=True)
+            if staged.exists():
+                staged.replace(original)
+            try:
+                attachments[asset_id] = prepare_attachment(directory, asset_id, name)
+            except Exception:
+                original.unlink(missing_ok=True)
+                raise
+        else:
+            staged.unlink(missing_ok=True)
+            if original_entry(asset_id, attachments[asset_id]["name"]) != original_entry(asset_id, name):
+                raise ValueError("Это вложение уже загружено с другим расширением.")
+        publish(status="ready", message="Вложение добавлено", attachments=attachments)
+        return {"projectId": pid, "attachment": attachments[asset_id]}
     if job["kind"] == "build":
         payload = job["payload"]
         destination = build(payload["snapshot"], directory, payload["settings"])
@@ -108,7 +135,8 @@ def run_child(repo, jid, owner):
             repo.patch_owned(jid, owner, job["project_id"], status="error", progress=0, message=str(error)[:500])
         else:
             repo.patch_owned(
-                jid, owner, job["project_id"], status="ready", message="Ошибка сборки: " + str(error)[:500]
+                jid, owner, job["project_id"], status="ready",
+                message=("Ошибка сборки: " if job["kind"] == "build" else "Ошибка вложения: ") + str(error)[:500]
             )
         repo.finish(jid, owner, error=str(error)[:1000])
     finally:

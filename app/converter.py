@@ -8,6 +8,7 @@ import uuid
 import zipfile
 import xml.etree.ElementTree as ET
 from .navigation import validate_navigation
+from .attachments import layer_markup, validate_layers
 from .portal import validate_portal_package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +76,10 @@ def validate_settings(raw: dict, project: dict) -> dict:
     available = {s['id'] for s in project['slides']}
     if not isinstance(order, list) or not order or any(not isinstance(x, str) or x not in available for x in order) or len(set(order)) != len(order):
         raise ValueError('Выберите хотя бы один слайд без повторов.')
-    return {'title': title, 'transition': transition, 'order': order, 'analytics': bool(raw.get('analytics', True)), 'allowPartial':raw.get('allowPartial') is True,'navigation':validate_navigation(raw.get('navigation'),order)}
+    settings = {'title': title, 'transition': transition, 'order': order, 'analytics': bool(raw.get('analytics', True)), 'allowPartial':raw.get('allowPartial') is True,'navigation':validate_navigation(raw.get('navigation'),order)}
+    if layers := validate_layers(raw.get('layers', []), project):
+        settings['layers'] = layers
+    return settings
 
 def presentation_data(project: dict, directory: Path, settings: dict, asset_base="assets/") -> dict:
     settings = validate_settings(settings, project)
@@ -89,20 +93,29 @@ def presentation_data(project: dict, directory: Path, settings: dict, asset_base
     sections = []
     manifest = []
     resources=set()
+    width, height = project['width'] / 9525, project['height'] / 9525
+    layers = {}
+    for layer in settings.get('layers', []):
+        layers.setdefault(layer['slideId'], []).append(layer)
     for slide_id in settings['order']:
         slide = slides_by_id[slide_id]
         record={'id':slide_id,'number':len(manifest)+1,'sourceNumber':slide['number'],'source':slide['source'],'title':slide['title']}
         if slide.get('sceneVersion')==2:
             scene=json.loads((directory/'assets'/f"{slide['number']:03}.scene.json").read_text(encoding='utf-8'))
             markup=scene['html'].replace('"media/', '"' + asset_base + 'media/')
+            if slide_id in layers:
+                overlay = layer_markup(layers[slide_id], project['attachments'], asset_base, resources, width, height)
+                markup = markup.removesuffix('</div>') + overlay + '</div>'
             sections.append(f'<section data-slide-id="{slide_id}">'+markup+'</section>')
             record['timeline']=scene['timeline'];record['issues']=scene['issues'];resources.update(scene['resources'])
         else:
+            if slide_id in layers:
+                raise ValueError('Обновите импорт слайда для добавления медиаслоёв.')
             filename=f"{slide['number']:03}.svg";resources.add(filename)
             sections.append(f'<section data-slide-id="{slide_id}"><img class="slide-art" data-src="{asset_base}{filename}" alt="{html.escape(slide["title"],quote=True)}"></section>')
         manifest.append(record)
     config = {'id': project['id'], **settings, 'engineVersion': project.get('engineVersion', 1),
-              'width': project['width']/9525, 'height': project['height']/9525, 'slides': manifest}
+              'width': width, 'height': height, 'slides': manifest}
     return {'settings': settings, 'selected': selected, 'errors': errors, 'sections': sections,
             'config': config, 'resources': resources}
 

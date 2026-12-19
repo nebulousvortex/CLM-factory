@@ -63,7 +63,9 @@ dead ends. Click an item to locate its slide on the map.
 
 Use **Скачать проект** to save an editable `.clmproj` file, then **Открыть проект**
 in the library to restore it as a new project. The file contains the PPTX, optional
-PDF, navigation settings and imported font. Slides are rendered again when opened.
+PDF, settings, imported font and any source media attachments. Slides are rendered
+again when opened. The [local MCP workflow](docs/MCP-PILOT.md#медиа-на-слайдах)
+can place PNG, GIF and MP4 layers on existing slides.
 
 Select **Собрать CLM** to build the ZIP. Extract it and open
 `presentation/index.html` to play the presentation offline.

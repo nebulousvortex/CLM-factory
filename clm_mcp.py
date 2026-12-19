@@ -14,6 +14,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from app.scenario_plan import ScenarioPlan
+from app.attachments import FORMATS
 
 
 FactoryId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
@@ -56,8 +57,8 @@ def create_server(client: httpx.Client, input_dir: Path, output_dir: Path) -> MC
         instructions=(
             "Build an offline CLM from a user brief and PPTX. Read the brief as source material and import "
             "the deck, then inspect slide objects, propose a ScenarioPlan and validate it. Resolve ambiguous "
-            "anchors before building. Use the resulting job ID to download the ZIP. A comparison PDF is "
-            "optional. The tools do not interpret prose or change the source presentation."
+            "anchors before building. Add PNG, GIF or MP4 with clm_attach and place each asset using "
+            "plan.layers. Use the resulting job ID to download the ZIP. A comparison PDF is optional."
         ),
     )
 
@@ -104,6 +105,17 @@ def create_server(client: httpx.Client, input_dir: Path, output_dir: Path) -> MC
     def clm_status(job_id: FactoryId) -> dict:
         """Read an import or build job status, result and error."""
         return request("GET", f"/api/jobs/{job_id}")
+
+    @server.tool(structured_output=True)
+    def clm_attach(project_id: FactoryId, path: str) -> dict:
+        """Queue a PNG, GIF or MP4 attachment from the configured input directory."""
+        file = input_file(input_dir, path, FORMATS)
+        with file.open("rb") as stream:
+            return request(
+                "PUT", f"/api/projects/{project_id}/attachments", params={"name": file.name}, content=stream,
+                headers={"Content-Length": str(os.fstat(stream.fileno()).st_size),
+                         "Content-Type": "application/octet-stream"},
+            )
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True), structured_output=True)
     def clm_inspect(project_id: FactoryId, slide_id: SlideId | None = None) -> dict:

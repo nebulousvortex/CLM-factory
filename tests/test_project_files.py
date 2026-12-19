@@ -119,6 +119,44 @@ class ProjectFilesTests(unittest.TestCase):
         self.assertIn("no_path_to_terminal", {issue["code"] for issue in report["issues"]})
         self.assertIsNone(report["settings"])
 
+    def test_attachment_layer_roundtrip_preserves_original_and_builds_offline(self):
+        from PIL import Image
+
+        source = io.BytesIO()
+        Image.new("RGBA", (30, 20), (200, 15, 80, 140)).save(source, "PNG")
+        original = source.getvalue()
+        base = f"/api/projects/{self.pid}"
+        response = self.client.put(base + "/attachments", params={"name": "Иллюстрация.png"}, content=original)
+        self.assertEqual(response.status_code, 202, response.text)
+        asset_id = response.json()["assetId"]
+        queued = self.repo.claim("test")
+        self.repo.finish(queued["id"], "test", result=execute(self.repo, queued))
+        layer = {"id": "illustration", "slideId": "s001", "assetId": asset_id,
+                 "x": .65, "y": .7, "w": .3, "h": .2}
+        settings = {**self.project["settings"], "layers": [layer]}
+        saved = self.client.post(base + "/settings", json=settings)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        response = self.client.get(base + "/archive")
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            manifest = json.loads(archive.read("project.json"))
+            self.assertEqual(manifest["version"], 2)
+            self.assertEqual(archive.read(f"attachments/{asset_id}.png"), original)
+            self.assertFalse(any(name.startswith("assets/") for name in archive.namelist()))
+        restored = self.client.put("/api/project-file", content=response.content)
+        self.assertEqual(restored.status_code, 201, restored.text)
+        import_job = self.repo.claim("test")
+        self.repo.finish(import_job["id"], "test", result=execute(self.repo, import_job))
+        project = self.repo.get(restored.json()["id"])
+        self.assertEqual(project["settings"], saved.json()["settings"])
+        asset = project["attachments"][asset_id]
+        preview = self.client.post(f'/api/projects/{project["id"]}/preview', json=project["settings"]).json()["html"]
+        self.assertIn(f'/assets/{asset["file"]}', preview)
+        destination = build(project, self.root / project["id"], project["settings"])
+        with zipfile.ZipFile(destination / "presentation.zip") as archive:
+            self.assertIn(f'presentation/assets/{asset["file"]}', archive.namelist())
+            self.assertIn(b'data-layer-id="illustration"', archive.read("presentation/index.html"))
+            self.assertNotIn(f"attachments/{asset_id}.png", archive.namelist())
+
     def test_preview_uses_exported_slides_without_building_or_copying(self):
         response = self.client.post(f"/api/projects/{self.pid}/preview", json=self.project["settings"])
         self.assertEqual(response.status_code, 200, response.text)

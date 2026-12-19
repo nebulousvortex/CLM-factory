@@ -1,6 +1,7 @@
 """Portable editable projects contain inputs and settings, never executable previews."""
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -11,9 +12,11 @@ import uuid
 import zipfile
 
 from app.converter import validate_settings
+from app.attachments import ARCHIVE_ENTRY, SOURCE_LIMIT, original_entry
 
 FORMAT = "clm-factory-project"
-VERSION = 1
+VERSION = 2
+ARCHIVE_LIMIT = 2_000_000_000
 FILES = {"project.json", "source.pptx", "source.pdf", "font.woff2", "font-license.txt"}
 
 
@@ -23,11 +26,19 @@ def export_project(project, directory: Path, target: Path):
     settings = validate_settings(project.get("settings", {}), project)
     document = {"format": FORMAT, "version": VERSION, "name": project["name"], "settings": settings,
                 "slideIds": [slide["id"] for slide in project["slides"]]}
+    attachments = {key: asset["name"] for key, asset in project.get("attachments", {}).items()}
+    if attachments:
+        document["attachments"] = attachments
+    else:
+        document["version"] = 1
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("project.json", json.dumps(document, ensure_ascii=False))
         for name in ("source.pptx", "source.pdf"):
             if (directory / name).is_file():
                 archive.write(directory / name, name)
+        for asset_id, name in attachments.items():
+            entry = original_entry(asset_id, name)
+            archive.write(directory / entry, entry, compress_type=zipfile.ZIP_STORED)
         fonts = directory / "assets/fonts"
         font = fonts / "clm-default.woff2"
         if not font.is_file():
@@ -36,6 +47,8 @@ def export_project(project, directory: Path, target: Path):
             archive.write(font, "font.woff2")
         if (fonts / "OFL-Liberation.txt").is_file():
             archive.write(fonts / "OFL-Liberation.txt", "font-license.txt")
+        if sum(entry.file_size for entry in archive.infolist()) > ARCHIVE_LIMIT:
+            raise ValueError("Файл проекта превышает допустимый размер.")
 
 
 def import_project(repo, source: Path):
@@ -50,17 +63,22 @@ def import_project(repo, source: Path):
                 with zipfile.ZipFile(source) as archive:
                     entries = archive.infolist()
                     names = [entry.filename for entry in entries]
-                    if (len(names) != len(set(names)) or not set(names) <= FILES
+                    if (len(names) > 500 + len(FILES) or len(names) != len(set(names))
+                            or any(name not in FILES and not ARCHIVE_ENTRY.fullmatch(name) for name in names)
                             or not {"project.json", "source.pptx"} <= set(names)
-                            or sum(entry.file_size for entry in entries) > 2_000_000_000):
+                            or sum(entry.file_size for entry in entries) > ARCHIVE_LIMIT):
                         raise ValueError("Некорректный состав файла проекта.")
                     for entry in entries:
                         if entry.flag_bits & 1 or stat.S_ISLNK(entry.external_attr >> 16):
                             raise ValueError("Зашифрованные файлы и ссылки в проекте не поддерживаются.")
                         limit = 2_000_000 if entry.filename == "project.json" else 25_000_000 if entry.filename.startswith("font") else config.upload_limit
+                        if ARCHIVE_ENTRY.fullmatch(entry.filename):
+                            limit = SOURCE_LIMIT
                         if entry.file_size > limit:
                             raise ValueError("Файл внутри проекта превышает допустимый размер.")
-                        with archive.open(entry) as incoming, (staging / entry.filename).open("wb") as output:
+                        target = staging / entry.filename
+                        target.parent.mkdir(exist_ok=True)
+                        with archive.open(entry) as incoming, target.open("wb") as output:
                             shutil.copyfileobj(incoming, output)
             except (zipfile.BadZipFile, RuntimeError) as error:
                 raise ValueError("Файл проекта повреждён или имеет неподдерживаемый формат.") from error
@@ -69,7 +87,7 @@ def import_project(repo, source: Path):
             except (ValueError, UnicodeError) as error:
                 raise ValueError("Не удалось прочитать описание проекта.") from error
             if (not isinstance(document, dict) or document.get("format") != FORMAT
-                    or type(document.get("version")) is not int or document["version"] != VERSION):
+                    or type(document.get("version")) is not int or document["version"] not in (1, VERSION)):
                 raise ValueError("Эта версия файла проекта не поддерживается.")
             name = document.get("name")
             if not isinstance(name, str) or not name.strip() or len(name) > 150:
@@ -85,6 +103,18 @@ def import_project(repo, source: Path):
             project = {"id": pid, "name": name, "created": datetime.now(timezone.utc).isoformat(),
                        "status": "uploading", "progress": 0, "message": "Восстанавливаем проект",
                        "restoredProject": True, "slides": [{"id": value} for value in ids]}
+            attachments = document.get("attachments", {})
+            if not isinstance(attachments, dict) or (document["version"] == 1 and attachments):
+                raise ValueError("Некорректный список вложений проекта.")
+            paths = {original_entry(asset_id, name): asset_id for asset_id, name in attachments.items()}
+            if set(paths) != set(names) - FILES:
+                raise ValueError("Состав вложений не совпадает с описанием проекта.")
+            if paths:
+                for entry, asset_id in paths.items():
+                    with (staging / entry).open("rb") as media:
+                        if hashlib.file_digest(media, "sha256").hexdigest() != asset_id:
+                            raise ValueError("Контрольная сумма вложения не совпадает с описанием проекта.")
+                project["attachments"] = {key: {"id": key, "name": name} for key, name in attachments.items()}
             if not isinstance(document.get("settings"), dict):
                 raise ValueError("В проекте отсутствуют настройки.")
             project["settings"] = validate_settings(document["settings"], project)

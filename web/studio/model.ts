@@ -1,5 +1,17 @@
 import type { Connection, Navigation, Point, Slide } from "../graph/types";
 
+type MediaLayer = {
+  id: string;
+  slideId: string;
+  assetId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fit: "contain" | "cover";
+  label: string;
+};
+
 export type Settings = {
   title: string;
   transition: string;
@@ -7,6 +19,7 @@ export type Settings = {
   allowPartial: boolean;
   order: string[];
   navigation: Navigation;
+  layers?: MediaLayer[];
 };
 export type Build = { preview: string; download: string; zipBytes?: number };
 export type Project = {
@@ -51,6 +64,7 @@ export function loadDraft(project: Project): Draft {
       analytics: saved?.analytics ?? true,
       allowPartial: saved?.allowPartial ?? false,
       order,
+      ...(saved?.layers ? { layers: structuredClone(saved.layers) } : {}),
       navigation: window.CLMRoutes.upgrade({
         slides: slides.filter((s) => order.includes(s.id)),
         navigation: old,
