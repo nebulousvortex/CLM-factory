@@ -22,6 +22,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import IntegrityError
+from app.converter import validate_settings
 
 metadata = MetaData()
 projects = Table(
@@ -197,7 +198,7 @@ class Repository:
             except (ValueError, KeyError) as error:
                 raise ValueError(f"Не удалось перенести {path}: {error}") from error
 
-    def enqueue(self, pid, kind, payload):
+    def enqueue(self, pid, kind, payload, *, build_settings=None, expected=None):
         job = {
             "id": uuid.uuid4().hex,
             "project_id": pid,
@@ -209,14 +210,24 @@ class Repository:
         try:
             with self.write() as connection:
                 doc = self.get(pid, connection)
-                doc.pop("revision")
+                revision = doc.pop("revision")
+                if expected is not None and revision != expected:
+                    raise Conflict("Проект изменён в другой вкладке. Откройте его заново.")
                 if doc["status"] not in (("uploading", "error", "ready") if kind == "import" else ("ready",)):
                     raise Conflict("Проект уже обрабатывается.")
                 if kind == "import":
                     doc.pop("lastBuild", None)
+                else:
+                    raw = doc.get("settings", {}) if build_settings is None else build_settings
+                    settings = validate_settings(raw, doc)
+                    if build_settings is not None and doc.get("settings") != settings:
+                        doc["settings"] = settings
+                        doc.pop("lastBuild", None)
+                        revision += 1
+                    job["payload"] = {"snapshot": {**doc, "revision": revision}, "settings": settings, "revision": revision}
                 connection.execute(jobs.insert().values(**job))
                 doc.update(status="queued" if kind == "import" else "building", message="Ожидает обработки")
-                connection.execute(update(projects).where(projects.c.id == pid).values(document=doc))
+                connection.execute(update(projects).where(projects.c.id == pid).values(document=doc, revision=revision))
         except IntegrityError as error:
             raise Conflict("Для проекта уже выполняется задание.") from error
         return self.job(job["id"])

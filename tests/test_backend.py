@@ -73,6 +73,41 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/jobs/" + jid).json()["status"], "queued")
         self.assertEqual(self.client.get("/api/health").status_code, 200)
 
+    def test_build_conflicts_leave_project_unchanged(self):
+        pid = self.project()
+        base = f"/api/projects/{pid}"
+        self.assertEqual(self.client.post(base + "/settings", json={"title": "Saved"}).status_code, 200)
+        saved = self.repo.get(pid)
+        for endpoint in ("/builds", "/build"):
+            stale = self.client.post(base + endpoint, json={"title": "Stale"}, headers={"If-Match": '"0"'})
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(self.repo.get(pid), saved)
+
+        queued = self.client.post(base + "/builds", headers={"If-Match": "1"})
+        self.assertEqual(queued.status_code, 202)
+        self.assertEqual(queued.json()["revision"], 1)
+        snapshot = self.repo.job(queued.json()["jobId"])["payload"]
+        self.assertEqual(snapshot["snapshot"], saved)
+        self.assertEqual(snapshot["settings"], saved["settings"])
+        building = self.repo.get(pid)
+        for endpoint in ("/builds", "/build"):
+            busy = self.client.post(base + endpoint, json={"title": "Busy"}, headers={"If-Match": "1"})
+            self.assertEqual(busy.status_code, 409)
+            self.assertEqual(self.repo.get(pid), building)
+
+    def test_build_with_settings_atomically_saves_and_queues_revision(self):
+        pid = self.project()
+        response = self.client.post(
+            f"/api/projects/{pid}/builds", json={"title": "New"}, headers={"If-Match": "0"}
+        )
+        self.assertEqual(response.status_code, 202)
+        job = self.repo.job(response.json()["jobId"])["payload"]
+        project = self.repo.get(pid)
+        self.assertEqual(response.json()["revision"], 1)
+        self.assertEqual(job["snapshot"]["revision"], project["revision"])
+        self.assertEqual(job["settings"], project["settings"])
+        self.assertEqual(project["settings"]["title"], "New")
+
     def test_build_snapshot_cannot_become_current_after_new_edits(self):
         pid = self.project()
         job = self.repo.enqueue(pid, "build", {})

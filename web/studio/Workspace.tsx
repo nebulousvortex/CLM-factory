@@ -229,13 +229,8 @@ export function Workspace({
     const task = (async () => {
       setBuilding(true);
       try {
-        await saves.wait(project.id);
-        const value = payload(current.current),
-          version = saves.version(project.id);
-        const task = await post<{ jobId: string }>(
-          `/api/projects/${project.id}/builds`,
-          value,
-        );
+        const version = saves.version(project.id);
+        const task = await saves.startBuild(project.id, payload(current.current));
         let job: { status: string; error?: string; result: Build };
         do {
           await delay(300);

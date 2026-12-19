@@ -34,6 +34,25 @@ export class SaveQueue {
   async wait(id: string) {
     await this.queues.get(id);
   }
+  startBuild(id: string, settings: Settings) {
+    const snapshot = structuredClone(settings);
+    const previous = this.queues.get(id) || Promise.resolve();
+    const task = previous.then(async () => {
+      const revision = this.revisions.get(id);
+      const result = await post<{ jobId: string; revision: number }>(
+        `/api/projects/${id}/builds`,
+        snapshot,
+        revision === undefined ? {} : { "If-Match": String(revision) },
+      );
+      this.revisions.set(id, result.revision);
+      return result;
+    });
+    // Let later saves wait for the queue request, independently of the build job.
+    const barrier = previous.then(() => task.then(() => {}, () => {}));
+    void barrier.catch(() => {});
+    this.queues.set(id, barrier);
+    return task;
+  }
   save(
     id: string,
     settings: Settings,

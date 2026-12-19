@@ -222,26 +222,30 @@ def create_app(config=None):
         job = repo.enqueue(pid, "import", {})
         return {"status": "queued", "jobId": job["id"]}
 
-    def normalized(pid, body):
+    def settings_values(body):
         value = body.model_dump(exclude_unset=True)
         if value.get("order") is None:
             value.pop("order", None)
-        return validate_settings(value, repo.get(pid))
+        return value
+
+    def expected_revision(request):
+        value = request.headers.get("if-match")
+        return int(value.strip('"')) if value else None
 
     @app.post("/api/projects/{pid}/settings")
     def save_settings(pid: str, body: SettingsInput, request: Request):
-        expected = request.headers.get("if-match")
-        doc = repo.settings(pid, normalized(pid, body), int(expected.strip('"')) if expected else None)
+        settings = validate_settings(settings_values(body), repo.get(pid))
+        doc = repo.settings(pid, settings, expected_revision(request))
         return {"saved": True, "settings": doc["settings"], "revision": doc["revision"]}
 
-    def enqueue_build(pid, body):
-        doc = repo.settings(pid, normalized(pid, body))
-        return repo.enqueue(pid, "build", {"snapshot": doc, "settings": doc["settings"], "revision": doc["revision"]})
+    def enqueue_build(pid, body, request):
+        settings = settings_values(body) if body is not None else None
+        return repo.enqueue(pid, "build", {}, build_settings=settings, expected=expected_revision(request))
 
     @app.post("/api/projects/{pid}/builds", status_code=202)
-    def build_async(pid: str, body: SettingsInput):
-        job = enqueue_build(pid, body)
-        return {"jobId": job["id"], "status": job["status"]}
+    def build_async(pid: str, request: Request, body: SettingsInput | None = None):
+        job = enqueue_build(pid, body, request)
+        return {"jobId": job["id"], "status": job["status"], "revision": job["payload"]["revision"]}
 
     @app.post("/api/projects/{pid}/preview")
     def preview(pid: str, body: SettingsInput):
@@ -250,7 +254,7 @@ def create_app(config=None):
         doc = repo.get(pid)
         if doc["status"] not in ("ready", "building"):
             raise Conflict("Дождитесь обработки проекта.")
-        return {"html": preview_document(doc, config.directory(pid), normalized(pid, body))}
+        return {"html": preview_document(doc, config.directory(pid), settings_values(body))}
 
     @app.get("/runtime/{path:path}", include_in_schema=False)
     def player_runtime(path: str):
@@ -262,9 +266,9 @@ def create_app(config=None):
         return FileResponse(source)
 
     @app.post("/api/projects/{pid}/build", deprecated=True)
-    async def legacy_build(pid: str, body: SettingsInput):
+    async def legacy_build(pid: str, body: SettingsInput, request: Request):
         # Compatibility for integrations; the UI uses /builds and a durable job ID.
-        job = enqueue_build(pid, body)
+        job = enqueue_build(pid, body, request)
         while True:
             value = repo.job(job["id"])
             if value["status"] == "done":
