@@ -50,7 +50,7 @@
   const deck = new Reveal(document.querySelector('.reveal'), {
     width: config.width, height: config.height, margin: 0, controls: false,
     progress: false, hash: !config.studioPreview, history: false, center: false, transition: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : config.transition,
-    touch: !config.navigation?.enabled, keyboard: true, overview: false, viewDistance: 500, mobileViewDistance: 500
+    touch: !config.navigation?.enabled, keyboard: true, overview: false, scrollActivationWidth: 0, viewDistance: 500, mobileViewDistance: 500
   });
   const prev = document.querySelector('#prev'), next = document.querySelector('#next');
   const go = index => !ended&&deck.slide(Math.max(0, Math.min(config.slides.length - 1, index)));

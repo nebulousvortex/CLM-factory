@@ -69,6 +69,10 @@ async function main(){
   await player.screenshot({path:path.join(output,'offline-desktop.png')});
   await player.setViewportSize({width:390,height:700});await player.waitForTimeout(250);
   const mobilebar=await player.locator('nav').boundingBox();assert.ok(mobilebar.y+mobilebar.height<=700);
+  await player.locator('#prev').click();await player.waitForFunction(()=>document.querySelector('#counter').textContent==='1 / 2');
+  await player.reload();
+  await player.waitForFunction(()=>document.querySelector('#counter').textContent==='1 / 2');
+  await player.locator('#next').click();await player.waitForFunction(()=>document.querySelector('#counter').textContent==='2 / 2');
   await player.screenshot({path:path.join(output,'offline-mobile.png')});
   await page.setViewportSize({width:390,height:844});await page.locator('#tree-projects').click();
   await page.screenshot({path:path.join(output,'studio-mobile.png'),fullPage:true});
