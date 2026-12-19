@@ -198,7 +198,7 @@ class Repository:
             except (ValueError, KeyError) as error:
                 raise ValueError(f"Не удалось перенести {path}: {error}") from error
 
-    def enqueue(self, pid, kind, payload, *, build_settings=None, expected=None):
+    def enqueue(self, pid, kind, payload, *, build_settings=None, expected=None, expected_import=None):
         job = {
             "id": uuid.uuid4().hex,
             "project_id": pid,
@@ -213,6 +213,8 @@ class Repository:
                 revision = doc.pop("revision")
                 if expected is not None and revision != expected:
                     raise Conflict("Проект изменён в другой вкладке. Откройте его заново.")
+                if expected_import is not None and doc.get("importId") != expected_import:
+                    raise Conflict("Импорт проекта изменился. Получите актуальный каталог.")
                 if doc["status"] not in (("uploading", "error", "ready") if kind == "import" else ("ready",)):
                     raise Conflict("Проект уже обрабатывается.")
                 if kind == "import":

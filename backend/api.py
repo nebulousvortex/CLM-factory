@@ -302,7 +302,10 @@ def create_app(config=None):
 
     def enqueue_build(pid, body, request):
         settings = settings_values(body) if body is not None else None
-        return repo.enqueue(pid, "build", {}, build_settings=settings, expected=expected_revision(request))
+        return repo.enqueue(
+            pid, "build", {}, build_settings=settings, expected=expected_revision(request),
+            expected_import=request.headers.get("x-clm-import-id"),
+        )
 
     @app.post("/api/projects/{pid}/builds", status_code=202)
     def build_async(pid: str, request: Request, body: SettingsInput | None = None):

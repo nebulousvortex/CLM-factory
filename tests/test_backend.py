@@ -108,6 +108,18 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(job["settings"], project["settings"])
         self.assertEqual(project["settings"]["title"], "New")
 
+    def test_build_rejects_replaced_import_at_same_revision(self):
+        pid = self.project()
+        base = f"/api/projects/{pid}"
+        self.repo.patch(pid, importId="1" * 32)
+        project = self.repo.get(pid)
+        headers = {"If-Match": str(project["revision"]), "X-CLM-Import-Id": "0" * 32}
+        response = self.client.post(base + "/builds", json={"title": "Stale plan"}, headers=headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.repo.get(pid), project)
+        headers["X-CLM-Import-Id"] = project["importId"]
+        self.assertEqual(self.client.post(base + "/builds", headers=headers).status_code, 202)
+
     def test_build_snapshot_cannot_become_current_after_new_edits(self):
         pid = self.project()
         job = self.repo.enqueue(pid, "build", {})
