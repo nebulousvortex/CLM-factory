@@ -24,5 +24,11 @@
     "file": "mupdf-1.28.2-source.tar.gz",
     "url": "https://mupdf.com/downloads/archive/mupdf-1.28.2-source.tar.gz",
     "sha256": "44075a84e329db55b9bef5f342a70fd26d69e48ad1d33cb89d9664581c641156"
+  },
+  "pywin32": {
+    "version": "312",
+    "file": "pywin32-2a277cb5552756c2b4d42b524dc36d25e0bb6354.tar.gz",
+    "url": "https://codeload.github.com/mhammond/pywin32/tar.gz/2a277cb5552756c2b4d42b524dc36d25e0bb6354",
+    "sha256": "c5900d127ffd1b4594080925e343725f8b896423d57e96f66863f443e9098da6"
   }
 }

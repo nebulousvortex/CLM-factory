@@ -66,9 +66,10 @@ def main():
     packages = runtime / 'Lib/site-packages'
     subprocess.run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
                     '--require-hashes', '--only-binary=:all:', '--no-compile', '--target', str(packages),
-                    '-r', str(ROOT / 'requirements.txt')], check=True)
+                    '-r', str(ROOT / 'requirements-windows.txt')], check=True)
     subprocess.run([str(runtime / 'python.exe'), '-c',
-                    'import fastapi,sqlalchemy,alembic,PIL,fontTools,pymupdf;print("Bundled imports ready")'], check=True)
+                    'import fastapi,sqlalchemy,alembic,PIL,fontTools,pymupdf,mcp,win32api;'
+                    'print("Bundled imports ready")'], check=True)
     (folder / 'bin').mkdir()
     shutil.copy2(args.media / 'ffmpeg.exe', folder / 'bin/ffmpeg.exe')
     subprocess.run([str(folder / 'bin/ffmpeg.exe'), '-version'], check=True, stdout=subprocess.DEVNULL)
@@ -120,13 +121,18 @@ def main():
         name, package_version = distribution.metadata['Name'], distribution.version
         if name.lower() == 'pymupdf' and package_version != manifest['mupdf']['version']:
             raise ValueError('Update the matching MuPDF source before changing PyMuPDF.')
-        with urllib.request.urlopen('https://pypi.org/pypi/' + name + '/' + package_version + '/json', timeout=60) as response:
-            info = json.load(response)
-        sources = [file for file in info['urls'] if file['packagetype'] == 'sdist']
-        if not sources:
-            raise ValueError('No matching source distribution: ' + name)
-        source = sources[0]
-        record = {'file': source['filename'], 'url': source['url'], 'sha256': source['digests']['sha256']}
+        if name.lower() == 'pywin32':
+            record = manifest['pywin32']
+            if package_version != record['version']:
+                raise ValueError('Update the pinned pywin32 source before changing pywin32.')
+        else:
+            with urllib.request.urlopen('https://pypi.org/pypi/' + name + '/' + package_version + '/json', timeout=60) as response:
+                info = json.load(response)
+            sources = [file for file in info['urls'] if file['packagetype'] == 'sdist']
+            if not sources:
+                raise ValueError('No matching source distribution: ' + name)
+            source = sources[0]
+            record = {'file': source['filename'], 'url': source['url'], 'sha256': source['digests']['sha256']}
         source_file = download(record, cache)
         shutil.copy2(source_file, source_folder / source_file.name)
         records.append(record)
@@ -164,7 +170,8 @@ def main():
         'CLM Factory ' + version + '\n\nExtract the whole ZIP, then open CLM Factory.exe.\n'
         'The studio opens in your browser. Close its launcher window to stop it.\n'
         'Projects are kept in %LOCALAPPDATA%\\CLMFactory\\storage, outside this folder.\n'
-        'Python, the web interface, FFmpeg and PDF support are included.\n'
+        'Python, the web interface, FFmpeg, PDF and local MCP support are included.\n'
+        'For MCP setup, see docs/MCP-PILOT.md.\n'
         'Windows 10/11 x64. No administrator access is required.\n\n'
         'The executable is unsigned; Windows may display a publisher warning.\n'
         'Source code and licenses are included. Dependency sources accompany this release.\n', encoding='utf-8')

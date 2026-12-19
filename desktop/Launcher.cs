@@ -15,6 +15,7 @@ internal sealed class StudioWindow : Form
     readonly string root = AppDomain.CurrentDomain.BaseDirectory;
     readonly string data;
     readonly bool autoOpen;
+    readonly int requestedPort;
     readonly Label status = new Label { AutoSize = true, Text = "Запуск студии…" };
     readonly Button open = new Button { Text = "Открыть студию", AutoSize = true, Enabled = false };
     readonly Button logs = new Button { Text = "Журнал", AutoSize = true };
@@ -49,20 +50,29 @@ internal sealed class StudioWindow : Form
             Application.SetCompatibleTextRenderingDefault(false);
             string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CLMFactory");
             bool browser = true;
+            int port = 0;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--no-browser") browser = false;
                 else if (args[i] == "--data-dir" && i + 1 < args.Length) data = Path.GetFullPath(args[++i]);
+                else if (args[i] == "--port" && i + 1 < args.Length)
+                {
+                    if (!int.TryParse(args[++i], out port) || port < 1 || port > 65535)
+                    {
+                        MessageBox.Show("Укажите порт от 1 до 65535.", "CLM Factory");
+                        return;
+                    }
+                }
                 else { MessageBox.Show("Неизвестный параметр запуска.", "CLM Factory"); return; }
             }
-            using (var window = new StudioWindow(data, browser)) Application.Run(window);
+            using (var window = new StudioWindow(data, browser, port)) Application.Run(window);
             mutex.ReleaseMutex();
         }
     }
 
-    StudioWindow(string directory, bool browser)
+    StudioWindow(string directory, bool browser, int port)
     {
-        data = directory; autoOpen = browser;
+        data = directory; autoOpen = browser; requestedPort = port;
         Text = "CLM Factory";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = SystemFonts.MessageBoxFont;
@@ -105,7 +115,7 @@ internal sealed class StudioWindow : Form
             Directory.CreateDirectory(Path.Combine(data, "logs"));
             logFile = Path.Combine(data, "logs", "studio.log");
             writer = new StreamWriter(new FileStream(logFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
-            var socket = new TcpListener(IPAddress.Loopback, 0); socket.Start();
+            var socket = new TcpListener(IPAddress.Loopback, requestedPort); socket.Start();
             int port = ((IPEndPoint)socket.LocalEndpoint).Port; socket.Stop();
             address = "http://127.0.0.1:" + port;
             var info = new ProcessStartInfo(Path.Combine(root, "runtime", "python.exe"), Quote(Path.Combine(root, "server.py")) + " --port " + port + " --control-stdin") {

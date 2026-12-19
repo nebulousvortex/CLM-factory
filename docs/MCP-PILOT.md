@@ -4,22 +4,28 @@
 
 ## Запуск локального MCP
 
-Установите дополнительные зависимости в каталоге фабрики и запустите API с воркером.
+В Windows-сборке Python и зависимости MCP уже включены. Запустите фабрику на фиксированном локальном порту из каталога распакованного архива.
+
+```powershell
+& '.\CLM Factory.exe' --port 8000
+```
+
+Для MCP-клиента используйте `runtime/python.exe` из того же архива и путь к его `clm_mcp.py`. При запуске из исходников установите дополнительные зависимости и запустите API с воркером.
 
 ```powershell
 uv sync --frozen --extra mcp --extra pdf
 uv run --no-sync python server.py
 ```
 
-Для MCP-клиента укажите путь к Python из `.venv` фабрики и следующие аргументы. Замените примеры путей на выбранные локальные каталоги.
+При запуске из исходников используйте Python из `.venv`. Замените пути в конфигурации на выбранные локальные каталоги.
 
 ```json
 {
   "mcpServers": {
     "clm-factory": {
-      "command": "C:/CLM_Creator/.venv/Scripts/python.exe",
+      "command": "C:/CLMFactory/runtime/python.exe",
       "args": [
-        "C:/CLM_Creator/clm_mcp.py",
+        "C:/CLMFactory/clm_mcp.py",
         "--url", "http://127.0.0.1:8000",
         "--input-dir", "C:/CLM/input",
         "--output-dir", "C:/CLM/output"

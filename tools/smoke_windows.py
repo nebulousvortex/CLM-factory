@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import time
@@ -42,7 +43,11 @@ def main():
     startup.wShowWindow = 0
     with tempfile.TemporaryDirectory(prefix='CLM portable проверка ') as temporary:
         output = Path(temporary)
-        process = subprocess.Popen([str(folder / 'CLM Factory.exe'), '--no-browser', '--data-dir', str(output / 'data')],
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1', 0))
+            port = listener.getsockname()[1]
+        process = subprocess.Popen([str(folder / 'CLM Factory.exe'), '--no-browser', '--data-dir', str(output / 'data'),
+                                    '--port', str(port)],
                                    env=env, startupinfo=startup)
         window = None
         try:
@@ -68,6 +73,7 @@ def main():
                         break
                 time.sleep(.2)
             assert address and window, 'Packaged server did not start'
+            assert address == f'http://127.0.0.1:{port}', 'The launcher did not use the requested port'
 
             def request(path, method='GET', value=None):
                 data = value if isinstance(value, bytes) else json.dumps(value).encode() if value is not None else None
@@ -122,6 +128,30 @@ document.save(p.with_suffix('.pdf'))
                 time.sleep(.2)
             assert project['status'] == 'ready' and project['hasReference']
             assert any(item['kind'] == 'video' for item in project['mediaReport']['files'])
+            mcp_smoke = """
+import asyncio
+from pathlib import Path
+import sys
+from mcp import Client, StdioServerParameters
+
+async def main():
+    address, project_id, output = sys.argv[1:]
+    params = StdioServerParameters(command=sys.executable, args=[
+        str(Path('clm_mcp.py').resolve()), '--url', address, '--input-dir', output, '--output-dir', output,
+    ])
+    async with Client(params, read_timeout_seconds=15) as client:
+        tools = await client.list_tools()
+        assert {'clm_attach','clm_inspect','clm_validate_plan','clm_build','clm_download'} <= {
+            tool.name for tool in tools.tools
+        }
+        result = await client.call_tool('clm_inspect', {'project_id': project_id, 'slide_id': 's001'})
+        assert not result.is_error, result.content
+        assert result.structured_content['slides'][0]['objects']
+
+asyncio.run(main())
+"""
+            subprocess.run([str(python), '-c', mcp_smoke, address, pid, str(output)],
+                           cwd=folder, env=env, check=True, timeout=40)
             preview = request('/api/projects/' + pid + '/preview', 'POST', {})
             assert '/runtime/player.js' in preview['html'] and 'studioPreview' in preview['html']
             assert not (output / 'data' / pid / 'builds').exists(), 'Preview created an export'
@@ -151,7 +181,7 @@ document.save(p.with_suffix('.pdf'))
             try: request('/api/health')
             except OSError: pass
             else: raise AssertionError('The desktop server survived closing its window')
-            print('Portable smoke passed: isolated PATH, native launcher, one instance, GIF, WMF, PDF, fast preview, project transfer, export and shutdown.')
+            print('Portable smoke passed: isolated PATH, native launcher, one instance, MCP stdio, GIF, WMF, PDF, fast preview, project transfer, export and shutdown.')
         finally:
             if process.poll() is None:
                 if window: api.PostMessageW(window, 0x0010, 0, 0)

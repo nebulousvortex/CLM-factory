@@ -12,13 +12,13 @@
 
 ## Quick start
 
-On Windows 10/11 x64, download [CLM-factory-0.5.0-windows-x64.zip](https://github.com/nebulousvortex/CLM-factory/releases/download/v0.5.0/CLM-factory-0.5.0-windows-x64.zip).
+On Windows 10/11 x64, download [CLM-factory-0.6.0-windows-x64.zip](https://github.com/nebulousvortex/CLM-factory/releases/download/v0.6.0/CLM-factory-0.6.0-windows-x64.zip).
 
 1. Extract the whole ZIP to a folder.
 2. Open **CLM Factory.exe**. The studio opens in your browser.
 3. Close the launcher window to stop the studio.
 
-Python, FFmpeg, PDF support and the built web interface are included. Projects are
+Python, FFmpeg, PDF support, the local MCP server and the built web interface are included. Projects are
 stored in `%LOCALAPPDATA%\CLMFactory\storage`, outside the application folder.
 To update, close the studio and extract the new build to a separate folder.
 The executable is unsigned; Windows may display a publisher warning.
