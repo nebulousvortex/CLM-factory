@@ -49,6 +49,76 @@ class ProjectFilesTests(unittest.TestCase):
         project["settings"] = validate_settings(project["settings"], project)
         self.project = self.repo.create(project)
 
+    def test_catalog_and_plan_compile_without_modifying_project(self):
+        base = f"/api/projects/{self.pid}"
+        catalog = self.client.get(base + "/catalog").json()
+        self.assertEqual(len(catalog["slides"]), 3)
+        self.assertNotIn("objects", catalog["slides"][0])
+        slide = self.client.get(base + "/catalog", params={"slideId": "s001"}).json()["slides"][0]
+        obj = next(obj for obj in slide["objects"] if obj["text"] and obj["bounds"]
+                   and min(obj["bounds"]["w"], obj["bounds"]["h"]) >= .005)
+        self.assertTrue(obj["id"])
+        self.assertTrue(obj["bounds"]["w"] > 0)
+        for item in slide["objects"]:
+            if box := item["bounds"]:
+                self.assertLessEqual(box["x"] + box["w"], 1.000001)
+                self.assertLessEqual(box["y"] + box["h"], 1.000001)
+        self.assertEqual(self.client.get(base + "/catalog", params={"slideId": "unknown"}).status_code, 404)
+        plan = {
+            "schemaVersion": 1, "revision": catalog["revision"], "importId": catalog["importId"],
+            "mainRoute": ["s001", "s003"],
+            "actions": [
+                {"id": "next", "source": "s001", "target": "s003", "trigger": "next"},
+                {"id": "detail", "source": "s001", "target": "s002", "trigger": "hotspot", "objectId": obj["id"]},
+                {"id": "continue", "source": "s002", "target": "s003", "trigger": "next"},
+                {"id": "return", "source": "s002", "target": "s001", "trigger": "back"},
+            ],
+        }
+        validator = base + "/scenario-plan/validate"
+        report = self.client.post(validator, json=plan).json()
+        self.assertTrue(report["valid"], report["issues"])
+        self.assertEqual(report["resolvedHotspots"][0]["area"], obj["bounds"])
+        self.assertEqual(report["settings"]["navigation"]["slides"]["s002"]["back"], "s001")
+        self.assertEqual(report["reachable"], ["s001", "s002", "s003"])
+        self.assertEqual(self.client.post(base + "/preview", json=report["settings"]).status_code, 200)
+        self.assertEqual(self.repo.get(self.pid), self.project)
+
+        plan["actions"][1]["objectId"] = "missing"
+        report = self.client.post(validator, json=plan).json()
+        self.assertFalse(report["valid"])
+        self.assertIsNone(report["settings"])
+        self.assertIn("missing_anchor", {issue["code"] for issue in report["issues"]})
+        self.assertNotIn("s002", report["reachable"])
+        self.assertIn("s002", report["contents"])
+        self.assertEqual(self.client.post(validator, json={**plan, "revision": 1}).status_code, 409)
+        self.assertEqual(self.client.post(validator, json={**plan, "importId": "0" * 32}).status_code, 409)
+        self.assertEqual(self.repo.get(self.pid), self.project)
+
+    def test_plan_requires_disambiguation_and_a_path_to_a_terminal(self):
+        from app.scenario_plan import ScenarioPlan, validate_plan
+
+        plan = ScenarioPlan.model_validate({
+            "schemaVersion": 1, "revision": 0, "importId": self.project["importId"],
+            "mainRoute": ["s001", "s003"],
+            "actions": [
+                {"id": "next", "source": "s001", "target": "s003", "trigger": "next"},
+                {"id": "branch", "source": "s001", "target": "s002", "trigger": "hotspot", "text": "same"},
+            ],
+        })
+        area = {"x": .1, "y": .1, "w": .2, "h": .2}
+        objects = [{"id": name, "text": "Same", "bounds": area, "internalLinks": [], "animationTrigger": False}
+                   for name in ("left", "right")]
+        report = validate_plan(self.project, plan, lambda slide: objects)
+        ambiguous = next(issue for issue in report["issues"] if issue["code"] == "ambiguous_anchor")
+        self.assertEqual([obj["id"] for obj in ambiguous["candidates"]], ["left", "right"])
+        self.assertNotIn("s002", report["reachable"])
+
+        plan.actions[1].objectId = "right"
+        report = validate_plan(self.project, plan, lambda slide: objects)
+        self.assertIn("s002", report["reachable"])
+        self.assertIn("no_path_to_terminal", {issue["code"] for issue in report["issues"]})
+        self.assertIsNone(report["settings"])
+
     def test_preview_uses_exported_slides_without_building_or_copying(self):
         response = self.client.post(f"/api/projects/{self.pid}/preview", json=self.project["settings"])
         self.assertEqual(response.status_code, 200, response.text)

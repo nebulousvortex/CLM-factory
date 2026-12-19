@@ -4,7 +4,9 @@ import asyncio
 import base64
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
 import importlib.util
+import json
 import secrets
 from pathlib import Path
 import re
@@ -17,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 from app.converter import validate_settings
+from app.scenario_plan import ScenarioPlan, validate_plan
 from .config import Config, ROOT
 from .database import Conflict, Repository
 
@@ -231,6 +234,65 @@ def create_app(config=None):
     def expected_revision(request):
         value = request.headers.get("if-match")
         return int(value.strip('"')) if value else None
+
+    def imported_project(pid):
+        project = repo.get(pid)
+        if project["status"] not in ("ready", "building") or not project.get("importId"):
+            raise Conflict("Каталог пока недоступен. Дождитесь импорта или обновите импорт проекта.")
+        return project
+
+    def catalog_objects(pid, project, slide):
+        path = config.directory(pid) / "assets" / f"{slide['number']:03}.objects.json"
+        try:
+            catalog = json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise Conflict("Каталог недоступен. Обновите импорт проекта.") from None
+        if catalog["importId"] != project["importId"]:
+            raise Conflict("Каталог изменился. Повторите запрос после импорта.")
+        return catalog["objects"]
+
+    def check_catalog_snapshot(pid, project):
+        current = imported_project(pid)
+        if (current["revision"], current["importId"]) != (project["revision"], project["importId"]):
+            raise Conflict("Проект изменился. Получите актуальный каталог.")
+
+    @app.get("/api/projects/{pid}/catalog")
+    def slide_catalog(pid: str, slideId: str | None = None):
+        project = imported_project(pid)
+        slides = []
+        for slide in project["slides"]:
+            if slideId is not None and slide["id"] != slideId:
+                continue
+            stem = f"{slide['number']:03}"
+            entry = {key: slide[key] for key in ("id", "number", "source", "title", "text", "issues")}
+            entry["preview"] = f"/files/{pid}/assets/{stem}.html?static=1"
+            if project.get("hasReference"):
+                entry["reference"] = f"/files/{pid}/reference/assets/{stem}.html"
+            if slideId is not None:
+                entry["objects"] = catalog_objects(pid, project, slide)
+            slides.append(entry)
+        if not slides:
+            raise HTTPException(404, "Слайд не найден.")
+        check_catalog_snapshot(pid, project)
+        return {
+            "schemaVersion": 1, "projectId": pid, "importId": project["importId"], "revision": project["revision"],
+            "width": project["width"] / 9525, "height": project["height"] / 9525, "slides": slides,
+        }
+
+    @app.post("/api/projects/{pid}/scenario-plan/validate")
+    def validate_scenario_plan(pid: str, body: ScenarioPlan):
+        project = imported_project(pid)
+        if (body.revision, body.importId) != (project["revision"], project["importId"]):
+            raise Conflict("Проект изменился. Создайте план по актуальному каталогу.")
+        slides = {slide["id"]: slide for slide in project["slides"]}
+
+        @lru_cache(maxsize=32)
+        def objects_for(slide_id):
+            return catalog_objects(pid, project, slides[slide_id])
+
+        report = validate_plan(project, body, objects_for)
+        check_catalog_snapshot(pid, project)
+        return {"projectId": pid, "revision": body.revision, "importId": body.importId, **report}
 
     @app.post("/api/projects/{pid}/settings")
     def save_settings(pid: str, body: SettingsInput, request: Request):

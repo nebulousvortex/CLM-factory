@@ -8,9 +8,11 @@ import math
 import posixpath
 from pathlib import Path
 import shutil
+import uuid
 import xml.etree.ElementTree as E
 import zipfile
 from .converter import NS, ROOT
+from .catalog import object_catalog
 from .geometry import paths
 from .media import MediaStore, prepare_font
 from .timing import parse_timing
@@ -44,6 +46,7 @@ def relationships(z,source):
 class Painter:
     def __init__(self,z,media,slide,project):
         self.z=z;self.media=media;self.slide=slide;self.project=project;self.issues=[];self.resources=set();self.serial=0;self.theme={};self.format=None;self.scope=slide['id']
+        self.objects = {}
     def issue(self,code,detail,severity='error'):
         item={'code':code,'detail':detail,'severity':severity}
         if item not in self.issues:self.issues.append(item)
@@ -281,6 +284,11 @@ class Painter:
             fx,fy=text_flip_x*flip_x,text_flip_y*flip_y
             mirror=el(position,'div',{'class':'clm-mirror','style':f'transform:scale({flip_x},{flip_y});'})
             obj=el(mirror,'div',{'class':'clm-object','data-shape-id':identifier,'data-x':x,'data-y':y,'data-w':w,'data-h':h,'data-scale-x':1,'data-scale-y':1})
+            info = {'kind': {'sp': 'shape', 'grpSp': 'group', 'pic': 'image', 'cxnSp': 'connector',
+                             'graphicFrame': 'graphicFrame'}.get(kind, kind)}
+            if nv is not None:
+                info.update(name=nv.get('name', ''), description=nv.get('descr', ''))
+            self.objects[obj] = (info, math.radians(num(xf, 'rot') / 60000), flip_x, flip_y, h)
             if fx!=1:obj.set('data-text-flip-x',str(fx))
             if fy!=1:obj.set('data-text-flip-y',str(fy))
             if kind=='grpSp':
@@ -290,6 +298,7 @@ class Painter:
             if kind=='graphicFrame':
                 ole=next((n for n in shape.iter() if local(n)=='oleObj' and f(n,'p:pic') is not None),None)
                 if ole is not None:
+                    info['kind'] = 'olePreview'
                     obj.set('data-ole-preview','true')
                     # Only render the stored preview; never activate/read the
                     # embedded OLE document, macros, or an external application.
@@ -301,11 +310,14 @@ class Painter:
                     preview_xf.clear();E.SubElement(preview_xf,'{'+NS['a']+'}off',{'x':'0','y':'0'});E.SubElement(preview_xf,'{'+NS['a']+'}ext',{'cx':str(round(w/max(abs(sx),.00001)*U)),'cy':str(round(h/max(abs(sy),.00001)*U))})
                     preview=E.Element('tree');preview.append(picture);self.shapes(preview,obj,rels,[],master,identifier+'-ole-',abs(sx),abs(sy),0,0,fx,fy);continue
                 table=f(shape,'.//a:tbl')
-                if table is not None:self.table(table,obj,w,h,master);continue
+                if table is not None:
+                    info['kind'] = 'table'
+                    self.table(table,obj,w,h,master);continue
                 chartnode=next((n for n in shape.iter() if local(n)=='chart'),None)
                 if chartnode is not None:
                     rel=rels.get(chartnode.get('{'+R+'}id'))
                     if rel and not rel['external']:
+                        info['kind'] = 'chart'
                         from .charts import chart
                         chart(self,obj,E.fromstring(self.z.read(rel['target'])),w,h);continue
                 diagram=next((n for n in shape.iter() if n.tag=='{http://schemas.openxmlformats.org/drawingml/2006/diagram}relIds'),None)
@@ -319,6 +331,7 @@ class Painter:
                         try:
                             host=el(obj,'div',{'class':'clm-smartart','data-smartart-source':source,'style':f'position:absolute;inset:0;width:{w}px;height:{h}px;overflow:hidden;'})
                             self.shapes(tree,host,drawing_rels,[],master,identifier+'-smartart-',abs(sx),abs(sy),0,0,fx,fy)
+                            info['kind'] = 'smartart'
                         finally:stack.remove(source)
                     except (KeyError,ValueError,E.ParseError) as error:self.issue('smartart.layout',str(error))
                     continue
@@ -333,6 +346,7 @@ class Painter:
                 if not rel or rel['external']:self.issue('media.external','Отсутствующее или внешнее медиа');continue
                 try:media=self.media.add(rel['target'])
                 except Exception as error:self.issue('media.convert',str(error));continue
+                info.update(kind=media['kind'], resource=media['file'])
                 self.resources.add(media['file'])
                 if media.get('poster'):self.resources.add(media['poster'])
                 src=f(shape,'.//a:srcRect');l,t,r,b=[num(src,k)/100000 for k in ('l','t','r','b')];iw,ih=w/max(1-l-r,.0001),h/max(1-t-b,.0001)
@@ -446,19 +460,25 @@ class Painter:
         timeline=parse_timing(doc);self.issues.extend(timeline['issues']);rendered={n.get('data-shape-id') for n in root.iter() if n.get('data-shape-id')}
         for event in timeline['animations']:
             if event['target'] not in rendered:self.issue('animation.missing-target','Не перенесена цель анимации: '+event['target'])
+        self.catalog = object_catalog(root, self.objects, timeline, width, height)
         self.slide.update(warnings=[i['detail'] for i in self.issues],issues=self.issues,animationCount=len(timeline['animations']),sceneVersion=2,preview=f'{self.slide["number"]:03}.html',compatibility='review' if self.issues else 'supported')
         return {'version':2,'id':self.slide['id'],'width':width,'height':height,'html':E.tostring(root,encoding='unicode',method='html'),'timeline':timeline,'resources':sorted(self.resources),'issues':self.issues}
 
 def render_deck(path,directory,project,progress):
     assets=Path(directory)/'assets';assets.mkdir(parents=True,exist_ok=True);prepare_font(directory)
+    import_id = uuid.uuid4().hex
     for name in ('scene.css','scene-runtime.js'):shutil.copy2(ROOT/'app/player'/name,assets/name)
     with zipfile.ZipFile(path) as z:
         media=MediaStore(directory,z)
         for slide in project['slides']:
-            scene=Painter(z,media,slide,project).render();stem=f'{slide["number"]:03}'
+            painter=Painter(z,media,slide,project)
+            scene=painter.render();stem=f'{slide["number"]:03}'
+            catalog = {'importId': import_id, 'objects': painter.catalog}
+            (assets/(stem+'.objects.json')).write_text(json.dumps(catalog,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
             (assets/(stem+'.scene.json')).write_text(json.dumps(scene,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
             data=json.dumps(scene['timeline'],ensure_ascii=True).replace('<','\\u003c');title=html.escape(slide['title'])
             preview=f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title><link rel="stylesheet" href="scene.css"><style>html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#edf0f6}}.clm-scene{{position:absolute;transform-origin:0 0}}</style>{scene['html']}<script src="scene-runtime.js"></script><script>const stage=document.querySelector('.clm-scene');const timeline={data};function resize(){{const s=Math.min(innerWidth/{scene['width']},innerHeight/{scene['height']});stage.style.transform='translate('+((innerWidth-{scene['width']}*s)/2)+'px,'+((innerHeight-{scene['height']}*s)/2)+'px) scale('+s+')'}};addEventListener('resize',resize);resize();document.fonts.ready.then(()=>CLMScene.activate(stage,timeline,location.search.includes('static=1')));</script></html>'''
             (assets/(stem+'.html')).write_text(preview,encoding='utf-8');progress(slide['number'],len(project['slides']))
         project['mediaReport']=media.finish()
     project['engineVersion']=2
+    project['importId']=import_id
