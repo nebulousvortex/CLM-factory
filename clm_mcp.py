@@ -14,11 +14,11 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from app.scenario_plan import ScenarioPlan
-from app.attachments import FORMATS
+from app.attachments import FORMATS, SLIDE_ID_PATTERN
 
 
 FactoryId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
-SlideId = Annotated[str, Field(pattern=r"^s\d{3}$")]
+SlideId = Annotated[str, Field(pattern=SLIDE_ID_PATTERN)]
 ProjectName = Annotated[str, Field(min_length=1, max_length=150)]
 BRIEF_BYTES = 64 * 1024
 ZIP_BYTES = 99_000_000
@@ -57,8 +57,9 @@ def create_server(client: httpx.Client, input_dir: Path, output_dir: Path) -> MC
         instructions=(
             "Build an offline CLM from a user brief and PPTX. Read the brief as source material and import "
             "the deck, then inspect slide objects, propose a ScenarioPlan and validate it. Resolve ambiguous "
-            "anchors before building. Add PNG, GIF or MP4 with clm_attach and place each asset using "
-            "plan.layers. Use the resulting job ID to download the ZIP. A comparison PDF is optional."
+            "anchors before building. Add PNG, GIF or MP4 with clm_attach. Add overlays with plan.layers "
+            "or standalone slides with plan.mediaSlides, then reference their IDs in order and actions. "
+            "Use the resulting job ID to download the ZIP. A comparison PDF is optional."
         ),
     )
 

@@ -14,6 +14,8 @@ from .media import MediaStore
 SOURCE_LIMIT = 150_000_000
 FORMATS = (".png", ".gif", ".mp4")
 ASSET_ID_PATTERN = r"[a-f0-9]{64}"
+MEDIA_SLIDE_ID_PATTERN = r"media-[a-z0-9][a-z0-9-]{0,62}"
+SLIDE_ID_PATTERN = rf"^(?:s\d{{3}}|{MEDIA_SLIDE_ID_PATTERN})$"
 ARCHIVE_ENTRY = re.compile(rf"attachments/{ASSET_ID_PATTERN}\.(?:png|gif|mp4)")
 
 
@@ -21,7 +23,7 @@ class MediaLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     id: str = Field(min_length=1, max_length=80)
-    slideId: str = Field(pattern=r"^s\d{3}$")
+    slideId: str = Field(pattern=SLIDE_ID_PATTERN)
     assetId: str = Field(pattern=rf"^{ASSET_ID_PATTERN}$")
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
@@ -40,6 +42,18 @@ class MediaLayer(BaseModel):
 LayerList = Annotated[list[MediaLayer], Field(max_length=500)]
 
 
+class MediaSlide(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    id: str = Field(pattern=rf"^{MEDIA_SLIDE_ID_PATTERN}$")
+    assetId: str = Field(pattern=rf"^{ASSET_ID_PATTERN}$")
+    title: str = Field(min_length=1, max_length=150)
+    fit: Literal["contain", "cover"] = "contain"
+
+
+MediaSlideList = Annotated[list[MediaSlide], Field(max_length=500)]
+
+
 def original_entry(asset_id, name):
     if (not isinstance(name, str) or not name.strip() or len(name) > 200
             or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)):
@@ -50,11 +64,46 @@ def original_entry(asset_id, name):
     return entry
 
 
-def validate_layers(raw, project):
+def validate_media_slides(raw, project):
+    if not isinstance(raw, list) or len(raw) > 500:
+        raise ValueError("Некорректный список медиаслайдов.")
+    slides = [MediaSlide.model_validate(slide) for slide in raw]
+    if len({slide.id for slide in slides}) != len(slides):
+        raise ValueError("Идентификаторы медиаслайдов должны быть уникальными.")
+    assets = project.get("attachments", {})
+    if any(slide.assetId not in assets for slide in slides):
+        raise ValueError("Медиаслайд ссылается на отсутствующее вложение.")
+    return [slide.model_dump() for slide in slides]
+
+
+def project_slides(project, media_slides):
+    slides = project["slides"]
+    attachments = project.get("attachments", {})
+    return slides + [
+        {
+            "id": slide["id"], "number": len(slides) + index, "title": slide["title"],
+            "source": None, "text": "", "issues": [], "mediaAssetId": slide["assetId"], "mediaFit": slide["fit"],
+            "mediaPreview": attachments[slide["assetId"]].get("poster") or attachments[slide["assetId"]].get("file"),
+        }
+        for index, slide in enumerate(media_slides, 1)
+    ]
+
+
+def media_slide_layer(slide):
+    return {"id": slide["id"], "assetId": slide["mediaAssetId"], "fit": slide["mediaFit"],
+            "label": slide["title"], "x": 0, "y": 0, "w": 1, "h": 1}
+
+
+def media_slide_object(slide):
+    return {"id": slide["id"], "kind": "media", "name": slide["title"], "text": "",
+            "bounds": {"x": 0, "y": 0, "w": 1, "h": 1}, "parentId": None,
+            "internalLinks": [], "animationCount": 0, "animationTrigger": False, "assetId": slide["mediaAssetId"]}
+
+
+def validate_layers(raw, project, slides):
     if not isinstance(raw, list) or len(raw) > 500:
         raise ValueError("Некорректный список медиаслоёв.")
     assets = project.get("attachments", {})
-    slides = {slide["id"] for slide in project["slides"]}
     layers = [MediaLayer.model_validate(layer) for layer in raw]
     if len({layer.id for layer in layers}) != len(layers):
         raise ValueError("Идентификаторы медиаслоёв должны быть уникальными.")

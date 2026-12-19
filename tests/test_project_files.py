@@ -119,7 +119,7 @@ class ProjectFilesTests(unittest.TestCase):
         self.assertIn("no_path_to_terminal", {issue["code"] for issue in report["issues"]})
         self.assertIsNone(report["settings"])
 
-    def test_attachment_layer_roundtrip_preserves_original_and_builds_offline(self):
+    def attach_png(self):
         from PIL import Image
 
         source = io.BytesIO()
@@ -131,6 +131,11 @@ class ProjectFilesTests(unittest.TestCase):
         asset_id = response.json()["assetId"]
         queued = self.repo.claim("test")
         self.repo.finish(queued["id"], "test", result=execute(self.repo, queued))
+        return asset_id, original
+
+    def test_attachment_layer_roundtrip_preserves_original_and_builds_offline(self):
+        asset_id, original = self.attach_png()
+        base = f"/api/projects/{self.pid}"
         layer = {"id": "illustration", "slideId": "s001", "assetId": asset_id,
                  "x": .65, "y": .7, "w": .3, "h": .2}
         settings = {**self.project["settings"], "layers": [layer]}
@@ -156,6 +161,61 @@ class ProjectFilesTests(unittest.TestCase):
             self.assertIn(f'presentation/assets/{asset["file"]}', archive.namelist())
             self.assertIn(b'data-layer-id="illustration"', archive.read("presentation/index.html"))
             self.assertNotIn(f"attachments/{asset_id}.png", archive.namelist())
+
+    def test_standalone_media_slide_roundtrip_and_navigation(self):
+        asset_id, original = self.attach_png()
+        base = f"/api/projects/{self.pid}"
+        media = {"id": "media-illustration", "assetId": asset_id, "title": "Иллюстрация", "fit": "cover"}
+        order = ["s001", media["id"], "s002", "s003"]
+        plan = {
+            "schemaVersion": 1, "revision": 0, "importId": self.project["importId"],
+            "mediaSlides": [media], "order": order, "mainRoute": ["s001", media["id"], "s003"],
+            "actions": [
+                {"id": "open", "source": "s001", "target": media["id"], "trigger": "next"},
+                {"id": "continue", "source": media["id"], "target": "s003", "trigger": "next"},
+                {"id": "more", "source": media["id"], "target": "s002", "trigger": "hotspot",
+                 "objectId": media["id"]},
+                {"id": "close", "source": media["id"], "target": "s001", "trigger": "back"},
+                {"id": "end", "source": "s002", "target": "s003", "trigger": "next"},
+            ],
+        }
+        validator = base + "/scenario-plan/validate"
+        invalid = self.client.post(validator, json={
+            **plan, "mediaSlides": [{**media, "assetId": "0" * 64}],
+        }).json()
+        self.assertIn("invalid_media_slides", [issue["code"] for issue in invalid["issues"]])
+        report = self.client.post(validator, json=plan).json()
+        self.assertTrue(report["valid"], report["issues"])
+        self.assertEqual(report["reachable"], order)
+        settings = report["settings"]
+        self.assertEqual(self.client.post(base + "/settings", json=settings).status_code, 200)
+        catalog = self.client.get(base + "/catalog", params={"slideId": media["id"]}).json()["slides"][0]
+        self.assertEqual(catalog["objects"][0]["assetId"], asset_id)
+        self.assertIsNone(catalog["source"])
+        self.assertNotIn("reference", catalog)
+
+        archive_response = self.client.get(base + "/archive")
+        with zipfile.ZipFile(io.BytesIO(archive_response.content)) as archive:
+            project = json.loads(archive.read("project.json"))
+            self.assertEqual(project["version"], 3)
+            self.assertEqual(project["slideIds"], ["s001", "s002", "s003"])
+            self.assertEqual(project["settings"]["mediaSlides"], [media])
+            self.assertEqual(archive.read(f"attachments/{asset_id}.png"), original)
+        restored = self.client.put("/api/project-file", content=archive_response.content)
+        self.assertEqual(restored.status_code, 201, restored.text)
+        job = self.repo.claim("test")
+        self.repo.finish(job["id"], "test", result=execute(self.repo, job))
+        pid = restored.json()["id"]
+        project = self.repo.get(pid)
+        public = self.client.get(f"/api/projects/{pid}").json()
+        self.assertEqual([slide["id"] for slide in public["slides"]], ["s001", "s002", "s003", media["id"]])
+        self.assertEqual(project["settings"], settings)
+        destination = build(project, self.root / pid, settings)
+        with zipfile.ZipFile(destination / "presentation.zip") as archive:
+            manifest = json.loads(archive.read("presentation/manifest.json"))
+            self.assertEqual([slide["id"] for slide in manifest["slides"]], order)
+            self.assertIsNone(manifest["slides"][1]["sourceNumber"])
+            self.assertIn(b'data-slide-id="media-illustration"', archive.read("presentation/index.html"))
 
     def test_preview_uses_exported_slides_without_building_or_copying(self):
         response = self.client.post(f"/api/projects/{self.pid}/preview", json=self.project["settings"])

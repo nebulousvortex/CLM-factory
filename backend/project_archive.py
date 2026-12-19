@@ -15,7 +15,7 @@ from app.converter import validate_settings
 from app.attachments import ARCHIVE_ENTRY, SOURCE_LIMIT, original_entry
 
 FORMAT = "clm-factory-project"
-VERSION = 2
+VERSION = 3
 ARCHIVE_LIMIT = 2_000_000_000
 FILES = {"project.json", "source.pptx", "source.pdf", "font.woff2", "font-license.txt"}
 
@@ -24,13 +24,12 @@ def export_project(project, directory: Path, target: Path):
     if project["status"] != "ready" or not (directory / "source.pptx").is_file():
         raise ValueError("Дождитесь импорта презентации перед сохранением проекта.")
     settings = validate_settings(project.get("settings", {}), project)
-    document = {"format": FORMAT, "version": VERSION, "name": project["name"], "settings": settings,
-                "slideIds": [slide["id"] for slide in project["slides"]]}
     attachments = {key: asset["name"] for key, asset in project.get("attachments", {}).items()}
+    version = VERSION if settings.get("mediaSlides") else 2 if attachments else 1
+    document = {"format": FORMAT, "version": version, "name": project["name"], "settings": settings,
+                "slideIds": [slide["id"] for slide in project["slides"]]}
     if attachments:
         document["attachments"] = attachments
-    else:
-        document["version"] = 1
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("project.json", json.dumps(document, ensure_ascii=False))
         for name in ("source.pptx", "source.pdf"):
@@ -87,7 +86,7 @@ def import_project(repo, source: Path):
             except (ValueError, UnicodeError) as error:
                 raise ValueError("Не удалось прочитать описание проекта.") from error
             if (not isinstance(document, dict) or document.get("format") != FORMAT
-                    or type(document.get("version")) is not int or document["version"] not in (1, VERSION)):
+                    or type(document.get("version")) is not int or document["version"] not in (1, 2, VERSION)):
                 raise ValueError("Эта версия файла проекта не поддерживается.")
             name = document.get("name")
             if not isinstance(name, str) or not name.strip() or len(name) > 150:
@@ -117,6 +116,8 @@ def import_project(repo, source: Path):
                 project["attachments"] = {key: {"id": key, "name": name} for key, name in attachments.items()}
             if not isinstance(document.get("settings"), dict):
                 raise ValueError("В проекте отсутствуют настройки.")
+            if document["version"] < 3 and document["settings"].get("mediaSlides"):
+                raise ValueError("Медиаслайды требуют версию 3 файла проекта.")
             project["settings"] = validate_settings(document["settings"], project)
             pdf = staging / "source.pdf"
             if pdf.exists():

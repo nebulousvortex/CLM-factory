@@ -44,9 +44,11 @@ const {pathToFileURL} = require('node:url');
   assert.equal(migrated.slides.s2.back, null);
   assert.equal(migrated.slides.s3.back, 's1');
   const layers = [{id: 'media', slideId: 's1', assetId: 'a'.repeat(64), x: 0, y: 0, w: .5, h: .5, fit: 'contain', label: ''}];
-  const withMedia = loadDraft({...project, settings: {layers}});
+  const mediaSlides = [{id: 'media-intro', assetId: layers[0].assetId, title: 'Intro', fit: 'contain'}];
+  const withMedia = loadDraft({...project, slides: [...project.slides, {...mediaSlides[0], number: 4}], settings: {layers, mediaSlides}});
   const editedMedia = editNavigation(withMedia, {}, value => connectionAction(value, {source: 's1'}, 'assign', 's3'));
   assert.deepEqual(payload(editedMedia).layers, layers, 'editing navigation preserves media from the MCP plan');
+  assert.deepEqual(payload(editedMedia).mediaSlides, mediaSlides, 'editing navigation preserves standalone media slides');
 
   const writes = [], gates = [], states = [], queue = new SaveQueue();
   queue.initialize('p', 3);

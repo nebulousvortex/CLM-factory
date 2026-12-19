@@ -8,7 +8,7 @@ import uuid
 import zipfile
 import xml.etree.ElementTree as ET
 from .navigation import validate_navigation
-from .attachments import layer_markup, validate_layers
+from .attachments import layer_markup, media_slide_layer, project_slides, validate_layers, validate_media_slides
 from .portal import validate_portal_package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,24 +72,29 @@ def validate_settings(raw: dict, project: dict) -> dict:
     transition = raw.get('transition', 'slide')
     if transition not in {'none', 'fade', 'slide', 'convex', 'concave', 'zoom'}:
         raise ValueError('Неизвестный переход.')
-    order = raw.get('order', [s['id'] for s in project['slides']])
-    available = {s['id'] for s in project['slides']}
-    if not isinstance(order, list) or not order or any(not isinstance(x, str) or x not in available for x in order) or len(set(order)) != len(order):
+    media_slides = validate_media_slides(raw.get('mediaSlides', []), project)
+    slide_ids = [s['id'] for s in project_slides(project, media_slides)]
+    order = raw.get('order', slide_ids)
+    available = set(slide_ids)
+    if not isinstance(order, list) or not 1 <= len(order) <= 500 or any(not isinstance(x, str) or x not in available for x in order) or len(set(order)) != len(order):
         raise ValueError('Выберите хотя бы один слайд без повторов.')
     settings = {'title': title, 'transition': transition, 'order': order, 'analytics': bool(raw.get('analytics', True)), 'allowPartial':raw.get('allowPartial') is True,'navigation':validate_navigation(raw.get('navigation'),order)}
-    if layers := validate_layers(raw.get('layers', []), project):
+    if media_slides:
+        settings['mediaSlides'] = media_slides
+    if layers := validate_layers(raw.get('layers', []), project, available):
         settings['layers'] = layers
     return settings
 
 def presentation_data(project: dict, directory: Path, settings: dict, asset_base="assets/") -> dict:
     settings = validate_settings(settings, project)
-    selected=[s for s in project['slides'] if s['id'] in settings['order']]
+    slides = project_slides(project, settings.get('mediaSlides', []))
+    selected=[s for s in slides if s['id'] in settings['order']]
     if project.get('mode')=='native' and project.get('engineVersion',0)<2:
         raise ValueError('Этот проект создан старым импортёром. Нажмите «Обновить импорт» перед сборкой.')
     errors=[i for s in selected for i in s.get('issues',[]) if i['severity']=='error']
     if errors and not settings['allowPartial']:
         raise ValueError(f'Импорт содержит {len(errors)} неподдержанных элементов. Изучите отчёт совместимости; экспорт с потерями требует явного выбора.')
-    slides_by_id = {s['id']: s for s in project['slides']}
+    slides_by_id = {s['id']: s for s in slides}
     sections = []
     manifest = []
     resources=set()
@@ -100,7 +105,17 @@ def presentation_data(project: dict, directory: Path, settings: dict, asset_base
     for slide_id in settings['order']:
         slide = slides_by_id[slide_id]
         record={'id':slide_id,'number':len(manifest)+1,'sourceNumber':slide['number'],'source':slide['source'],'title':slide['title']}
-        if slide.get('sceneVersion')==2:
+        if slide.get('mediaAssetId'):
+            overlay = layer_markup(
+                [media_slide_layer(slide), *layers.get(slide_id, [])],
+                project['attachments'], asset_base, resources, width, height,
+            )
+            sections.append(
+                f'<section data-slide-id="{slide_id}"><div class="clm-scene clm-media-slide" '
+                f'style="width:{width}px;height:{height}px">{overlay}</div></section>'
+            )
+            record.update(sourceNumber=None, mediaAssetId=slide['mediaAssetId'])
+        elif slide.get('sceneVersion')==2:
             scene=json.loads((directory/'assets'/f"{slide['number']:03}.scene.json").read_text(encoding='utf-8'))
             markup=scene['html'].replace('"media/', '"' + asset_base + 'media/')
             if slide_id in layers:

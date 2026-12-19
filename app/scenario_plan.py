@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .converter import validate_settings
-from .attachments import LayerList
+from .attachments import LayerList, MediaSlideList, media_slide_object, project_slides, validate_media_slides
 
 
 Ref = Annotated[str, Field(min_length=1, max_length=80)]
@@ -45,6 +45,7 @@ class ScenarioPlan(PlanModel):
     terminalSlides: list[Ref] = Field(default_factory=list, max_length=500)
     actions: list[Action] = Field(max_length=2500)
     layers: LayerList | None = None
+    mediaSlides: MediaSlideList | None = None
 
 
 def normalized(text):
@@ -70,10 +71,6 @@ def reachable(starts, edges):
 
 
 def validate_plan(project, plan, objects_for):
-    order = plan.order if plan.order is not None else [slide["id"] for slide in project["slides"]]
-    available = {slide["id"] for slide in project["slides"]}
-    selected = set(order)
-    terminals = {plan.mainRoute[-1], *plan.terminalSlides}
     issues, resolved = [], []
 
     def issue(code, detail, *, slide=None, action=None, warning=False, **extra):
@@ -82,9 +79,25 @@ def validate_plan(project, plan, objects_for):
             "slideId": slide, "actionId": action, **extra,
         })
 
-    if len(selected) != len(order) or selected - available:
-        issue("invalid_order", "Порядок содержит повторы или слайды вне импорта.")
-    if (order[0] != plan.mainRoute[0] or len(set(plan.mainRoute)) != len(plan.mainRoute)
+    saved = project.get("settings") or {}
+    draft_media = saved.get("mediaSlides", []) if plan.mediaSlides is None else [
+        slide.model_dump() for slide in plan.mediaSlides
+    ]
+    try:
+        media_slides = validate_media_slides(draft_media, project)
+    except ValueError as error:
+        issue("invalid_media_slides", str(error))
+        return {"valid": False, "issues": issues, "settings": None, "resolvedHotspots": [],
+                "reachable": [], "contents": plan.order or []}
+    slides = {slide["id"]: slide for slide in project_slides(project, media_slides)}
+    order = plan.order if plan.order is not None else list(slides)
+    available = set(slides)
+    selected = set(order)
+    terminals = {plan.mainRoute[-1], *plan.terminalSlides}
+
+    if not 1 <= len(order) <= 500 or len(selected) != len(order) or selected - available:
+        issue("invalid_order", "Порядок должен содержать до 500 доступных слайдов без повторов.")
+    if (not order or order[0] != plan.mainRoute[0] or len(set(plan.mainRoute)) != len(plan.mainRoute)
             or set(plan.mainRoute) - selected or terminals - selected):
         issue("invalid_main_route", "Основной маршрут должен начинаться с первого слайда и содержать только включённые слайды без повторов.")
     if issues:
@@ -123,7 +136,8 @@ def validate_plan(project, plan, objects_for):
             next_targets[action.source] = action.target
             rule["defaultLink"] = action.id
         else:
-            objects = objects_for(action.source)
+            source = slides[action.source]
+            objects = [media_slide_object(source)] if "mediaAssetId" in source else objects_for(action.source)
             quote = normalized(action.text or "")
             if action.text is not None and not quote:
                 action_issue("empty_text", "Укажите текст якоря.")
@@ -186,7 +200,7 @@ def validate_plan(project, plan, objects_for):
     if not any(item["severity"] == "error" for item in issues):
         try:
             raw_settings = {
-                **(project.get("settings") or {}), "order": order,
+                **saved, "order": order, "mediaSlides": media_slides,
                 "navigation": {"enabled": True, "mode": "graph", "schemaVersion": 2, "slides": rules},
             }
             if plan.layers is not None:

@@ -18,6 +18,8 @@ export type Slide = {
   number: number;
   title: string;
   sceneVersion?: number;
+  mediaPreview?: string;
+  mediaFit?: "contain" | "cover";
   animationCount?: number;
   warnings?: string[];
   issues?: { code: string; detail: string; severity: string }[];

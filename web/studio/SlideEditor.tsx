@@ -323,7 +323,7 @@ export function SlideEditor({
           <div className="panel preview-panel">
             <div className="panel-heading">
               <h2 id="slide-title">{slide.title}</h2>
-              {project.hasReference && (
+              {project.hasReference && !slide.mediaPreview && (
                 <button
                   id="reference-preview"
                   className="button secondary small"
@@ -336,7 +336,7 @@ export function SlideEditor({
                 </button>
               )}
               <span id="slide-number" className="subtle">
-                исходный слайд {slide.number}
+                {slide.mediaPreview ? "медиаслайд" : "исходный слайд"} {slide.number}
               </span>
             </div>
             <div className="zone-toolbar">
@@ -417,11 +417,20 @@ export function SlideEditor({
                 id="slide-stage"
                 style={{ aspectRatio: `${project.width} / ${project.height}` }}
               >
-                <iframe
-                  id="slide-preview"
-                  title="Предпросмотр выбранного слайда"
-                  src={src}
-                />
+                {slide.mediaPreview ? (
+                  <img
+                    id="slide-preview"
+                    alt={slide.title}
+                    src={src}
+                    style={{ objectFit: slide.mediaFit, background: "black" }}
+                  />
+                ) : (
+                  <iframe
+                    id="slide-preview"
+                    title="Предпросмотр выбранного слайда"
+                    src={src}
+                  />
+                )}
                 <div
                   id="zone-layer"
                   ref={layer}
@@ -524,9 +533,9 @@ export function SlideEditor({
               </div>
             </div>
             <div id="slide-details" className="slide-details">
-              {slide.sceneVersion === 2
+              {!slide.mediaPreview && (slide.sceneVersion === 2
                 ? `Операций анимации: ${slide.animationCount || 0}.`
-                : "Старый статический импорт. Нажмите «Обновить импорт»."}{" "}
+                : "Старый статический импорт. Нажмите «Обновить импорт».")}{" "}
               {(slide.warnings || []).join(" ")}
             </div>
           </div>

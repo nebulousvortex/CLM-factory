@@ -11,6 +11,12 @@ type MediaLayer = {
   fit: "contain" | "cover";
   label: string;
 };
+type MediaSlide = {
+  id: string;
+  assetId: string;
+  title: string;
+  fit: "contain" | "cover";
+};
 
 export type Settings = {
   title: string;
@@ -20,6 +26,7 @@ export type Settings = {
   order: string[];
   navigation: Navigation;
   layers?: MediaLayer[];
+  mediaSlides?: MediaSlide[];
 };
 export type Build = { preview: string; download: string; zipBytes?: number };
 export type Project = {
@@ -65,6 +72,7 @@ export function loadDraft(project: Project): Draft {
       allowPartial: saved?.allowPartial ?? false,
       order,
       ...(saved?.layers ? { layers: structuredClone(saved.layers) } : {}),
+      ...(saved?.mediaSlides ? { mediaSlides: structuredClone(saved.mediaSlides) } : {}),
       navigation: window.CLMRoutes.upgrade({
         slides: slides.filter((s) => order.includes(s.id)),
         navigation: old,
@@ -164,6 +172,8 @@ export function connectionAction(
   }
 }
 export function preview(project: Project, slide: Slide) {
+  if (slide.mediaPreview)
+    return { src: `/files/${project.id}/assets/${slide.mediaPreview}`, html: false };
   return {
     src: `/files/${project.id}/assets/${String(slide.number).padStart(3, "0")}.${slide.sceneVersion === 2 ? "html?static=1" : "svg"}`,
     html: slide.sceneVersion === 2,

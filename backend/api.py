@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 from app.converter import validate_settings
-from app.attachments import LayerList, SOURCE_LIMIT, original_entry
+from app.attachments import LayerList, MediaSlideList, SOURCE_LIMIT, media_slide_object, original_entry, project_slides
 from app.scenario_plan import ScenarioPlan, validate_plan
 from .config import Config, ROOT
 from .database import Conflict, Repository
@@ -40,6 +40,7 @@ class SettingsInput(BaseModel):
     allowPartial: bool = False
     navigation: dict | None = None
     layers: LayerList = Field(default_factory=list)
+    mediaSlides: MediaSlideList = Field(default_factory=list)
 
 
 def create_app(config=None):
@@ -121,9 +122,13 @@ def create_app(config=None):
             "pdf": importlib.util.find_spec("fitz") is not None,
         }
 
+    def public_project(doc):
+        definitions = (doc.get("settings") or {}).get("mediaSlides")
+        return {**doc, "slides": project_slides(doc, definitions)} if definitions else doc
+
     @app.get("/api/projects")
     def list_projects():
-        return repo.all()
+        return [public_project(doc) for doc in repo.all()]
 
     @app.put("/api/project-file", status_code=201, max_body_size=ARCHIVE_LIMIT)
     async def open_project_file(request: Request):
@@ -174,7 +179,7 @@ def create_app(config=None):
 
     @app.get("/api/projects/{pid}")
     def project(pid: str):
-        return repo.get(pid)
+        return public_project(repo.get(pid))
 
     @app.delete("/api/projects/{pid}")
     def delete_project(pid: str):
@@ -293,16 +298,22 @@ def create_app(config=None):
     def slide_catalog(pid: str, slideId: str | None = None):
         project = imported_project(pid)
         slides = []
-        for slide in project["slides"]:
+        for slide in public_project(project)["slides"]:
             if slideId is not None and slide["id"] != slideId:
                 continue
             stem = f"{slide['number']:03}"
             entry = {key: slide[key] for key in ("id", "number", "source", "title", "text", "issues")}
-            entry["preview"] = f"/files/{pid}/assets/{stem}.html?static=1"
-            if project.get("hasReference"):
-                entry["reference"] = f"/files/{pid}/reference/assets/{stem}.html"
-            if slideId is not None:
-                entry["objects"] = catalog_objects(pid, project, slide)
+            if "mediaAssetId" in slide:
+                entry.update(mediaAssetId=slide["mediaAssetId"], mediaFit=slide["mediaFit"],
+                             preview=f"/files/{pid}/assets/{slide['mediaPreview']}")
+                if slideId is not None:
+                    entry["objects"] = [media_slide_object(slide)]
+            else:
+                entry["preview"] = f"/files/{pid}/assets/{stem}.html?static=1"
+                if project.get("hasReference"):
+                    entry["reference"] = f"/files/{pid}/reference/assets/{stem}.html"
+                if slideId is not None:
+                    entry["objects"] = catalog_objects(pid, project, slide)
             slides.append(entry)
         if not slides:
             raise HTTPException(404, "Слайд не найден.")
