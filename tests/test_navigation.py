@@ -11,6 +11,19 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from app.navigation import validate_navigation
 
 class NavigationTests(unittest.TestCase):
+    def test_graph_back_preserves_fixed_and_disabled_routes(self):
+        raw = {'enabled': True, 'mode': 'graph', 'schemaVersion': 2, 'slides': {
+            'a': {'back': None}, 'b': {}, 'c': {'back': 'a'},
+        }}
+        rules = validate_navigation(raw, ['a', 'b', 'c'])['slides']
+        self.assertIsNone(rules['a']['back'])
+        self.assertNotIn('back', rules['b'])
+        self.assertEqual(rules['c']['back'], 'a')
+        for target in ('c', 'missing', True):
+            raw['slides']['c']['back'] = target
+            with self.assertRaises(ValueError):
+                validate_navigation(raw, ['a', 'b', 'c'])
+
     def test_canvas_mode_roundtrip(self):
         raw={'enabled':True,'mode':'graph','schemaVersion':2,'slides':{},'canvas':{'positions':{'root':{'x':80,'y':240}}}}
         for mode in ('auto','manual'):

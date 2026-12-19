@@ -35,7 +35,7 @@
     const slides=config.slides,nav=config.navigation,id=slides[index]?.id;
     if(!nav?.enabled)return slides[index+(direction==='next'?1:-1)]?.id??null;
     const rule=nav.slides[id]||{};
-    if(nav.schemaVersion===2){if(direction==='back')return null;return rule.links?.find(l=>l.id===rule.defaultLink)?.target??null;}
+    if(nav.schemaVersion===2){if(direction==='back')return rule.back??null;return rule.links?.find(l=>l.id===rule.defaultLink)?.target??null;}
     if(Object.hasOwn(rule,direction))return rule[direction];
     if(nav.mode==='graph')return null;
     const model=prepared||paths(config),main=model.main,position=main.indexOf(id);
@@ -57,6 +57,8 @@
     config.slides.forEach((s,i)=>{const links=connections(config,i).map(l=>({...l})),defaultLink=links[0]?.id||null,hotspots=[];
       for(const z of old.enabled?old.slides?.[s.id]?.hotspots||[]:[]){const link=links.find(l=>l.target===z.target&&l.id!==defaultLink);if(link)hotspots.push({...z,linkId:link.id});}
       value.slides[s.id]={links,defaultLink,next:links.find(l=>l.id===defaultLink)?.target??null,hotspots};
+      const rule=old.slides?.[s.id];
+      if(old.enabled&&rule&&Object.hasOwn(rule,'back'))value.slides[s.id].back=rule.back;
     });return value;
   }
   window.CLMRoutes={target,paths,connections,upgrade};

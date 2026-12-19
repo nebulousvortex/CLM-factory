@@ -56,9 +56,23 @@
   const go = index => !ended&&deck.slide(Math.max(0, Math.min(config.slides.length - 1, index)));
   const goId=id=>{const i=config.slides.findIndex(s=>s.id===id);if(i>=0)go(i);};
   const trail=[];let reversing=false;const historyBack=config.navigation?.enabled&&config.navigation.schemaVersion===2;
-  const route=direction=>historyBack&&direction==='back'?trail.at(-1)??null:CLMRoutes.target(config,deck.getIndices().h,direction);
+  const route=direction=>{
+    const index=deck.getIndices().h;
+    const rule=config.navigation?.slides?.[config.slides[index]?.id];
+    if(historyBack&&direction==='back'&&!(rule&&Object.hasOwn(rule,'back')))return trail.at(-1)??null;
+    return CLMRoutes.target(config,index,direction);
+  };
   deck.next = () => goId(route('next'));
-  deck.prev = () => {if(historyBack){const target=trail.pop();if(target){reversing=true;goId(target);}}else goId(route('back'));};
+  deck.prev = () => {
+    const target=route('back');
+    if(ended||!target)return;
+    if(historyBack){
+      const previous=trail.lastIndexOf(target);
+      if(previous>=0)trail.length=previous;
+      reversing=true;
+    }
+    goId(target);
+  };
   if(config.navigation?.enabled){
     deck.right=deck.next;deck.left=deck.prev;
     document.addEventListener('keydown',e=>{

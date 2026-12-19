@@ -124,8 +124,6 @@ export function editNavigation(
     );
     for (const zone of rule.hotspots)
       zone.target = rule.links.find((l) => l.id === zone.linkId)!.target;
-    delete (rule as Record<string, unknown>).back;
-    delete (rule as Record<string, unknown>).backAutomatic;
   }
   if (nav.canvas.mode === "auto")
     nav.canvas.positions = window.CLMMap.arrange({ slides, navigation: nav });

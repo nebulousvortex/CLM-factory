@@ -35,6 +35,14 @@ const {pathToFileURL} = require('node:url');
   draft = editNavigation(draft, {}, nav => connectionAction(nav, {source: 's1', linkId: extra.id}, 'delete'));
   assert.equal(draft.settings.navigation.slides.s1.links.length, 1);
   assert.equal(draft.settings.navigation.slides.s1.defaultLink, draft.settings.navigation.slides.s1.links[0].id);
+  const legacy = loadDraft({...project, settings: {navigation: {
+    enabled: true, main: ['s1', 's2', 's3'], slides: {s2: {back: null}, s3: {back: 's1'}},
+  }}});
+  const migrated = payload(editNavigation(legacy, {}, nav => {
+    nav.slides.s1.links[0].label = 'Changed';
+  })).navigation;
+  assert.equal(migrated.slides.s2.back, null);
+  assert.equal(migrated.slides.s3.back, 's1');
 
   const writes = [], gates = [], states = [], queue = new SaveQueue();
   queue.initialize('p', 3);
@@ -55,12 +63,6 @@ const {pathToFileURL} = require('node:url');
   assert.equal(writes[1].value.title, 'Second');
   gates.shift()(5); await b;
   assert.equal(states.filter(s => s === 'Настройки сохранены').length, 1, 'an earlier response cannot mark a newer action saved');
-  global.fetch = async () => ({ok: false, json: async () => ({error: 'Conflict'})});
-  await assert.rejects(queue.save('p', settings, () => {}), /Conflict/);
-  assert.equal(queue.revision('p'), 7, 'a conflict never advances the local revision');
-  await assert.rejects(queue.wait('p'), /Conflict/);
-  console.log('Studio state: current-order migration, linked areas, defaults, immutable saves, ordered revisions and conflicts passed');
-})().catch(error => {console.error(error); process.exitCode = 1;});
   const build = queue.startBuild('p', settings);
   const afterBuild = queue.save('p', settings, () => {});
   await new Promise(setImmediate);
@@ -70,3 +72,9 @@ const {pathToFileURL} = require('node:url');
   await build; await new Promise(setImmediate);
   assert.equal(writes[3].revision, '6');
   gates.shift()(7); await afterBuild;
+  global.fetch = async () => ({ok: false, json: async () => ({error: 'Conflict'})});
+  await assert.rejects(queue.save('p', settings, () => {}), /Conflict/);
+  assert.equal(queue.revision('p'), 7, 'a conflict never advances the local revision');
+  await assert.rejects(queue.wait('p'), /Conflict/);
+  console.log('Studio state: current-order migration, linked areas, defaults, immutable saves, ordered revisions and conflicts passed');
+})().catch(error => {console.error(error); process.exitCode = 1;});

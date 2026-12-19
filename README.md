@@ -50,7 +50,8 @@ Drag a connection from one slide to another to add a transition.
 
 Each slide can have several outgoing transitions. One is the default for normal
 navigation. Open a slide to place clickable areas for the other transitions.
-The back action follows the actual viewing history.
+The back action follows viewing history by default. Per slide, you can choose
+a fixed destination or disable Back.
 
 You can move slides individually or together, arrange the map automatically and
 work in full screen. Changes are saved automatically; Ctrl+Z undoes an action.

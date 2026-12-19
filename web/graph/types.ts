@@ -27,6 +27,7 @@ export type Rule = {
   links?: Link[];
   defaultLink?: string | null;
   next?: string | null;
+  back?: string | null;
   hotspots?: Hotspot[];
 };
 export type Hotspot = Point & {

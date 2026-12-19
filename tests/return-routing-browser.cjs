@@ -79,6 +79,10 @@ page.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStar
     await page.screenshot({path:path.join(out,'return-map-hidden.png')});
     await legend.getByRole('button',{name:'Показать все пути'}).click();
     await page.evaluate(()=>document.exitFullscreen());
+    await page.locator('[data-tree-slide=s005] strong').click();
+    await page.getByLabel('Кнопка «Назад»').selectOption('s002');
+    await page.locator('#graph-dialog-close').click();
+    await page.locator('#tree-save-state').filter({hasText:'Настройки сохранены'}).waitFor();
     await page.locator('#tree-build').click();await page.locator('#tree-result').waitFor({state:'visible'});
     const zip=path.join(out,'presentation.zip'),download=await page.locator('#tree-download').getAttribute('href');fs.writeFileSync(zip,await(await context.request.get(base+download)).body());
     const unpack=path.join(out,'unpacked');execFileSync('python',['-m','zipfile','-e',zip,unpack]);
@@ -90,6 +94,8 @@ page.on('pageerror',e=>errors.push(e.message));const id=n=>'s'+String(n).padStar
     await player.locator('[data-hotspot-id=area-5]').click();await counter(2);await player.locator('#next').click();await counter(8);
     const visited=await player.evaluate(()=>CLM.getPendingEvents().filter(e=>e.type==='slide.enter').map(e=>e.slideId));assert.deepEqual(visited,[1,2,3,4,5,2,8].map(id));
     await player.locator('#prev').click();await counter(2);await player.locator('#prev').click();await counter(5);
+    await player.keyboard.press('ArrowLeft');await counter(2);
+    await player.locator('#prev').click();await counter(1);
     assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
     console.log(JSON.stringify({passed:true,separateReturnTracks:true,fullPathFit:true,selectionFocus:true,playback:visited,historyPreserved:true,offlineRequests:0,out},null,2));
   }finally{if(pid)await context.request.delete(`${base}/api/projects/${pid}`);await browser.close();}

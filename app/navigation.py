@@ -37,8 +37,7 @@ def validate_navigation(raw, order):
             if links and (not isinstance(default,str) or default not in links):raise ValueError('Выберите один переход по умолчанию.')
             if not links and default is not None:raise ValueError('Не найден переход по умолчанию.')
             item.update(links=list(links.values()),defaultLink=default,next=links[default]['target'] if default else None)
-        for direction in ('next','back'):
-            if version==2:continue
+        for direction in (('back',) if version==2 else ('next','back')):
             if direction not in route:continue
             target=route[direction]
             if target is not None and (not isinstance(target,str) or target not in available or target==source):

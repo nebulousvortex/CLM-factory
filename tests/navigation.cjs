@@ -27,5 +27,5 @@ const upgradeContext={window:{},structuredClone};vm.runInNewContext(fs.readFileS
 const api=upgradeContext.window.CLMRoutes,many={slides:Array.from({length:11},(_,i)=>({id:'s'+i})),navigation:{enabled:true,schemaVersion:2,mode:'graph',slides:{s0:{links:Array.from({length:10},(_,i)=>({id:'l'+i,target:'s'+(i+1)})),defaultLink:'l8'}}}};
 assert.equal(api.connections(many,0).length,10);assert.equal(api.target(many,0,'next'),'s9');assert.equal(api.target(many,0,'back'),null);
 const migrated=api.upgrade({slides:[{id:'a'},{id:'b'},{id:'c'}],navigation:{enabled:true,mode:'graph',slides:{a:{next:'b',back:'c',hotspots:[{id:'z',target:'c',x:.1,y:.1,w:.2,h:.2}]}}}});
-assert.equal(migrated.schemaVersion,2);assert.equal(migrated.slides.a.links.length,2);assert.equal(migrated.slides.a.hotspots[0].linkId,migrated.slides.a.links[1].id);assert.equal('back' in migrated.slides.a,false);
+assert.equal(migrated.schemaVersion,2);assert.equal(migrated.slides.a.links.length,2);assert.equal(migrated.slides.a.hotspots[0].linkId,migrated.slides.a.links[1].id);assert.equal(migrated.slides.a.back,'c');assert.equal('back' in migrated.slides.b,false);
 console.log('Ten outgoing connections, selected default and legacy migration passed.');

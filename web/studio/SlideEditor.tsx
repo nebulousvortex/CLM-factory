@@ -651,6 +651,30 @@ export function SlideEditor({
             </button>
           </div>
           <p id="graph-dialog-message" role="status" />
+          <div className="dialog-link">
+            <label htmlFor="graph-back-target">Кнопка «Назад»</label>
+            <select
+              id="graph-back-target"
+              value={rule?.back === null ? "disabled" : rule?.back ?? ""}
+              onChange={(event) => {
+                const target = event.target.value;
+                edit((nav) => {
+                  const rule = ((nav.slides ??= {})[slide.id] ??= {});
+                  if (target) rule.back = target === "disabled" ? null : target;
+                  else delete rule.back;
+                });
+              }}
+            >
+              <option value="">По истории просмотра</option>
+              <option value="disabled">Отключена на этом слайде</option>
+              {rule?.back && !slides.some((s) => s.id === rule.back) && (
+                <option value={rule.back}>{title(rule.back)} (исключён)</option>
+              )}
+              {slides.filter((s) => s.id !== slide.id).map((s) => (
+                <option key={s.id} value={s.id}>{title(s.id)}</option>
+              ))}
+            </select>
+          </div>
           <h3>Области на слайде</h3>
           <div id="graph-dialog-zones">
             {zones.length
